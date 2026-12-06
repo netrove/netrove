@@ -14,6 +14,7 @@ import (
 	"github.com/netrove/netrove/internal/collect/fakedevice"
 	"github.com/netrove/netrove/internal/failure"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/metrics"
 	"github.com/netrove/netrove/internal/secrets"
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/store/storetest"
@@ -199,6 +200,23 @@ func TestEndToEndWithLocalCollector(t *testing.T) {
 		defer mu.Unlock()
 		if len(versionsSeen) != 1 || versionsSeen[0] != 1 {
 			t.Fatalf("OnVersion calls: %v", versionsSeen)
+		}
+
+		var buf bytes.Buffer
+		if err := metrics.Write(ctx, db, &buf, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range []string{
+			`netrove_devices{backup_group="daily",enabled="true"} 1`,
+			`netrove_runs_finished_24h{backup_group="daily",failure_class="",state="succeeded"} 2`,
+			`netrove_device_last_success_timestamp_seconds{device="core-sw01"}`,
+			`netrove_devices_breaker_open 0`,
+			`netrove_config_versions 1`,
+			`# TYPE netrove_collectors gauge`,
+		} {
+			if !strings.Contains(buf.String(), want) {
+				t.Errorf("metrics lack %q:\n%s", want, buf.String())
+			}
 		}
 	})
 }

@@ -22,6 +22,7 @@ import (
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/buildinfo"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/metrics"
 	"github.com/netrove/netrove/internal/nodes"
 	"github.com/netrove/netrove/internal/output"
 	"github.com/netrove/netrove/internal/scheduler"
@@ -125,7 +126,7 @@ func (c *Controller) Handler() http.Handler {
 
 // serveMetrics writes Prometheus text exposition. The metric set grows with
 // the scheduler and collector work; for now it reports build and uptime.
-func (c *Controller) serveMetrics(w http.ResponseWriter, _ *http.Request) {
+func (c *Controller) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	bi := buildinfo.Get()
 	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 	fmt.Fprintf(w, "# HELP netrove_build_info Build information of the running binary.\n")
@@ -135,6 +136,15 @@ func (c *Controller) serveMetrics(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(w, "# HELP netrove_start_time_seconds Unix time the process started.\n")
 	fmt.Fprintf(w, "# TYPE netrove_start_time_seconds gauge\n")
 	fmt.Fprintf(w, "netrove_start_time_seconds %d\n", c.started.Unix())
+	if c.db == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := metrics.Write(ctx, c.db, w, time.Now()); err != nil {
+		c.log.Error("rendering metrics failed", "err", err)
+		fmt.Fprintf(w, "# error: %s\n", "metrics are incomplete; see the controller log")
+	}
 }
 
 // Open connects to and migrates the database and builds the services.
