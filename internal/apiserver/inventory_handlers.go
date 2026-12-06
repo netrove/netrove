@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/netrove/netrove/internal/apigen"
 	"github.com/netrove/netrove/internal/inventory"
@@ -228,6 +229,31 @@ func (s *Server) DeleteBackupGroup(ctx context.Context, r apigen.DeleteBackupGro
 		return nil, err
 	}
 	return apigen.DeleteBackupGroup204Response{}, nil
+}
+
+// PreviewSchedule implements POST /schedule-preview.
+func (s *Server) PreviewSchedule(_ context.Context, r apigen.PreviewScheduleRequestObject) (apigen.PreviewScheduleResponseObject, error) {
+	if r.Body == nil {
+		return nil, errNoBody
+	}
+	var sched inventory.Schedule
+	if err := convert(*r.Body, &sched); err != nil {
+		return nil, err
+	}
+	if err := sched.Validate(); err != nil {
+		return nil, err
+	}
+	n := 5
+	if r.Params.Count != nil {
+		n = min(max(*r.Params.Count, 1), 50)
+	}
+	runs, spread := sched.Matches(time.Now(), n)
+	out := apigen.PreviewSchedule200JSONResponse{NextRuns: make([]time.Time, 0, len(runs)), SpreadSeconds: int(spread / time.Second)}
+	for _, t := range runs {
+		out.NextRuns = append(out.NextRuns, t.UTC())
+	}
+	_ = convert(sched, &out.Schedule)
+	return out, nil
 }
 
 func toBackupGroup(o inventory.Object[inventory.BackupGroupSpec], devices int) apigen.BackupGroup {

@@ -346,7 +346,7 @@ type BackupGroupSpec struct {
 	Priority *int         `json:"priority,omitempty"`
 	Retry    *RetryPolicy `json:"retry,omitempty"`
 
-	// Schedule Set exactly one of every or dailyAt.
+	// Schedule Set exactly one of every, dailyAt and cron.
 	Schedule *Schedule `json:"schedule,omitempty"`
 }
 
@@ -826,8 +826,13 @@ type RunStep struct {
 	Ok   bool   `json:"ok"`
 }
 
-// Schedule Set exactly one of every or dailyAt.
+// Schedule Set exactly one of every, dailyAt and cron.
 type Schedule struct {
+	// Cron Five-field cron expression (minute hour day-of-month month day-of-week) or a descriptor such as @daily, @weekly or @hourly, evaluated in timezone. Runs must be at least 5m apart. Start times are spread over the 30 minutes after each match, or up to the next match if that is sooner. A time skipped by a daylight saving change does not run that day.
+	//
+	// Example: 0 2,14 * * 1-5
+	Cron *string `json:"cron,omitempty"`
+
 	// DailyAt Local time HH:MM in timezone. Start times are spread over the following 30 minutes.
 	//
 	// Example: 02:00
@@ -840,6 +845,18 @@ type Schedule struct {
 
 	// Timezone IANA time zone such as America/Chicago.
 	Timezone *string `json:"timezone,omitempty"`
+}
+
+// SchedulePreview defines model for SchedulePreview.
+type SchedulePreview struct {
+	// NextRuns The next times the schedule matches, in UTC.
+	NextRuns []time.Time `json:"nextRuns"`
+
+	// Schedule Set exactly one of every, dailyAt and cron.
+	Schedule Schedule `json:"schedule"`
+
+	// SpreadSeconds Devices start at a fixed offset of up to this many seconds after each scheduled time.
+	SpreadSeconds int `json:"spreadSeconds"`
 }
 
 // Scope defines model for Scope.
@@ -1104,6 +1121,11 @@ type GetRunLogParams struct {
 	After *int `form:"after,omitempty" json:"after,omitempty"`
 }
 
+// PreviewScheduleParams defines parameters for PreviewSchedule.
+type PreviewScheduleParams struct {
+	Count *int `form:"count,omitempty" json:"count,omitempty"`
+}
+
 // CreateAccessProfileJSONRequestBody defines body for CreateAccessProfile for application/json ContentType.
 type CreateAccessProfileJSONRequestBody = AccessProfile
 
@@ -1160,6 +1182,9 @@ type CreateOutputGroupJSONRequestBody = OutputGroup
 
 // PutOutputGroupJSONRequestBody defines body for PutOutputGroup for application/json ContentType.
 type PutOutputGroupJSONRequestBody = OutputGroup
+
+// PreviewScheduleJSONRequestBody defines body for PreviewSchedule for application/json ContentType.
+type PreviewScheduleJSONRequestBody = Schedule
 
 // CreateScopeJSONRequestBody defines body for CreateScope for application/json ContentType.
 type CreateScopeJSONRequestBody = Scope
@@ -1319,6 +1344,9 @@ type ServerInterface interface {
 	// GetRunLog Get a run's log, line by line.
 	// (GET /runs/{id}/log)
 	GetRunLog(w http.ResponseWriter, r *http.Request, id ID, params GetRunLogParams)
+	// PreviewSchedule Validate a schedule and list its next scheduled times.
+	// (POST /schedule-preview)
+	PreviewSchedule(w http.ResponseWriter, r *http.Request, params PreviewScheduleParams)
 	// ListScopes List scopes.
 	// (GET /scopes)
 	ListScopes(w http.ResponseWriter, r *http.Request)
@@ -2534,6 +2562,39 @@ func (siw *ServerInterfaceWrapper) GetRunLog(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// PreviewSchedule operation middleware
+func (siw *ServerInterfaceWrapper) PreviewSchedule(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params PreviewScheduleParams
+
+	// ------------- Optional query parameter "count" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "count", r.URL.Query(), &params.Count, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "count"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "count", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PreviewSchedule(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListScopes operation middleware
 func (siw *ServerInterfaceWrapper) ListScopes(w http.ResponseWriter, r *http.Request) {
 
@@ -3047,6 +3108,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/scopes/{name}", wrapper.PutScope)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/backup-groups", wrapper.ListBackupGroups)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/backup-groups", wrapper.CreateBackupGroup)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/schedule-preview", wrapper.PreviewSchedule)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/backup-groups/{name}", wrapper.DeleteBackupGroup)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/backup-groups/{name}", wrapper.GetBackupGroup)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/backup-groups/{name}", wrapper.PutBackupGroup)
@@ -4923,6 +4985,46 @@ func (response GetRunLogdefaultApplicationProblemPlusJSONResponse) VisitGetRunLo
 	return err
 }
 
+type PreviewScheduleRequestObject struct {
+	Params PreviewScheduleParams
+	Body   *PreviewScheduleJSONRequestBody
+}
+
+type PreviewScheduleResponseObject interface {
+	VisitPreviewScheduleResponse(w http.ResponseWriter) error
+}
+
+type PreviewSchedule200JSONResponse SchedulePreview
+
+func (response PreviewSchedule200JSONResponse) VisitPreviewScheduleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PreviewScheduledefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PreviewScheduledefaultApplicationProblemPlusJSONResponse) VisitPreviewScheduleResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListScopesRequestObject struct {
 }
 
@@ -5811,6 +5913,9 @@ type StrictServerInterface interface {
 	// GetRunLog Get a run's log, line by line.
 	// (GET /runs/{id}/log)
 	GetRunLog(ctx context.Context, request GetRunLogRequestObject) (GetRunLogResponseObject, error)
+	// PreviewSchedule Validate a schedule and list its next scheduled times.
+	// (POST /schedule-preview)
+	PreviewSchedule(ctx context.Context, request PreviewScheduleRequestObject) (PreviewScheduleResponseObject, error)
 	// ListScopes List scopes.
 	// (GET /scopes)
 	ListScopes(ctx context.Context, request ListScopesRequestObject) (ListScopesResponseObject, error)
@@ -7207,6 +7312,39 @@ func (sh *strictHandler) GetRunLog(w http.ResponseWriter, r *http.Request, id ID
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetRunLogResponseObject); ok {
 		if err := validResponse.VisitGetRunLogResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PreviewSchedule operation middleware
+func (sh *strictHandler) PreviewSchedule(w http.ResponseWriter, r *http.Request, params PreviewScheduleParams) {
+	var request PreviewScheduleRequestObject
+
+	request.Params = params
+
+	var body PreviewScheduleJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PreviewSchedule(ctx, request.(PreviewScheduleRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PreviewSchedule")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PreviewScheduleResponseObject); ok {
+		if err := validResponse.VisitPreviewScheduleResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

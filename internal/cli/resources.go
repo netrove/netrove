@@ -53,7 +53,7 @@ var resources = []resource{
 		{header: "LEGACY ALGORITHMS", path: "spec.legacyAlgorithms", wide: true}, {header: "DEVICES", path: "status.devices"},
 	}},
 	{plural: "backup-groups", singular: "backup-group", aliases: []string{"bg"}, kind: "BackupGroup", path: "/backup-groups", columns: []column{
-		{header: "NAME", path: "metadata.name"}, {header: "EVERY", path: "spec.schedule.every"}, {header: "DAILY AT", path: "spec.schedule.dailyAt"},
+		{header: "NAME", path: "metadata.name"}, {header: "EVERY", path: "spec.schedule.every"}, {header: "DAILY AT", path: "spec.schedule.dailyAt"}, {header: "CRON", path: "spec.schedule.cron"},
 		{header: "TIMEZONE", path: "spec.schedule.timezone"}, {header: "CONCURRENCY", path: "spec.concurrency", wide: true},
 		{header: "PRIORITY", path: "spec.priority", wide: true}, {header: "PAUSED", path: "spec.paused"}, {header: "DEVICES", path: "status.devices"},
 	}},

@@ -344,7 +344,7 @@ type BackupGroupSpec struct {
 	Priority *int         `json:"priority,omitempty"`
 	Retry    *RetryPolicy `json:"retry,omitempty"`
 
-	// Schedule Set exactly one of every or dailyAt.
+	// Schedule Set exactly one of every, dailyAt and cron.
 	Schedule *Schedule `json:"schedule,omitempty"`
 }
 
@@ -824,8 +824,13 @@ type RunStep struct {
 	Ok   bool   `json:"ok"`
 }
 
-// Schedule Set exactly one of every or dailyAt.
+// Schedule Set exactly one of every, dailyAt and cron.
 type Schedule struct {
+	// Cron Five-field cron expression (minute hour day-of-month month day-of-week) or a descriptor such as @daily, @weekly or @hourly, evaluated in timezone. Runs must be at least 5m apart. Start times are spread over the 30 minutes after each match, or up to the next match if that is sooner. A time skipped by a daylight saving change does not run that day.
+	//
+	// Example: 0 2,14 * * 1-5
+	Cron *string `json:"cron,omitempty"`
+
 	// DailyAt Local time HH:MM in timezone. Start times are spread over the following 30 minutes.
 	//
 	// Example: 02:00
@@ -838,6 +843,18 @@ type Schedule struct {
 
 	// Timezone IANA time zone such as America/Chicago.
 	Timezone *string `json:"timezone,omitempty"`
+}
+
+// SchedulePreview defines model for SchedulePreview.
+type SchedulePreview struct {
+	// NextRuns The next times the schedule matches, in UTC.
+	NextRuns []time.Time `json:"nextRuns"`
+
+	// Schedule Set exactly one of every, dailyAt and cron.
+	Schedule Schedule `json:"schedule"`
+
+	// SpreadSeconds Devices start at a fixed offset of up to this many seconds after each scheduled time.
+	SpreadSeconds int `json:"spreadSeconds"`
 }
 
 // Scope defines model for Scope.
@@ -1102,6 +1119,11 @@ type GetRunLogParams struct {
 	After *int `form:"after,omitempty" json:"after,omitempty"`
 }
 
+// PreviewScheduleParams defines parameters for PreviewSchedule.
+type PreviewScheduleParams struct {
+	Count *int `form:"count,omitempty" json:"count,omitempty"`
+}
+
 // CreateAccessProfileJSONRequestBody defines body for CreateAccessProfile for application/json ContentType.
 type CreateAccessProfileJSONRequestBody = AccessProfile
 
@@ -1158,6 +1180,9 @@ type CreateOutputGroupJSONRequestBody = OutputGroup
 
 // PutOutputGroupJSONRequestBody defines body for PutOutputGroup for application/json ContentType.
 type PutOutputGroupJSONRequestBody = OutputGroup
+
+// PreviewScheduleJSONRequestBody defines body for PreviewSchedule for application/json ContentType.
+type PreviewScheduleJSONRequestBody = Schedule
 
 // CreateScopeJSONRequestBody defines body for CreateScope for application/json ContentType.
 type CreateScopeJSONRequestBody = Scope
@@ -1724,6 +1749,24 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
 	GetRunLog(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewScheduleWithBody Validate a schedule and list its next scheduled times.
+	//
+	// Returns the times the schedule matches, before each device's spread is added. An interval schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty. An invalid schedule is answered with 422 and field errors.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /schedule-preview (the `PreviewSchedule` operationId).
+	PreviewScheduleWithBody(ctx context.Context, params *PreviewScheduleParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PreviewSchedule Validate a schedule and list its next scheduled times.
+	//
+	// Returns the times the schedule matches, before each device's spread is added. An interval schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty. An invalid schedule is answered with 422 and field errors.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /schedule-preview (the `PreviewSchedule` operationId).
+	PreviewSchedule(ctx context.Context, params *PreviewScheduleParams, body PreviewScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListScopes List scopes.
 	//
@@ -3007,6 +3050,44 @@ func (c *Client) GetRun(ctx context.Context, id ID, reqEditors ...RequestEditorF
 // Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
 func (c *Client) GetRunLog(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetRunLogRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewScheduleWithBody Validate a schedule and list its next scheduled times.
+//
+// Returns the times the schedule matches, before each device's spread is added. An interval schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty. An invalid schedule is answered with 422 and field errors.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /schedule-preview (the `PreviewSchedule` operationId).
+func (c *Client) PreviewScheduleWithBody(ctx context.Context, params *PreviewScheduleParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewScheduleRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PreviewSchedule Validate a schedule and list its next scheduled times.
+//
+// Returns the times the schedule matches, before each device's spread is added. An interval schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty. An invalid schedule is answered with 422 and field errors.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /schedule-preview (the `PreviewSchedule` operationId).
+func (c *Client) PreviewSchedule(ctx context.Context, params *PreviewScheduleParams, body PreviewScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPreviewScheduleRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5318,6 +5399,73 @@ func NewGetRunLogRequest(server string, id ID, params *GetRunLogParams) (*http.R
 	return req, nil
 }
 
+// NewPreviewScheduleRequest calls the generic PreviewSchedule builder with application/json body
+func NewPreviewScheduleRequest(server string, params *PreviewScheduleParams, body PreviewScheduleJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPreviewScheduleRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewPreviewScheduleRequestWithBody constructs an http.Request for the PreviewSchedule method, with any body, and a specified content type
+func NewPreviewScheduleRequestWithBody(server string, params *PreviewScheduleParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/schedule-preview"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Count != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "count", *params.Count, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListScopesRequest constructs an http.Request for the ListScopes method
 func NewListScopesRequest(server string) (*http.Request, error) {
 	var err error
@@ -6536,6 +6684,24 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
 	GetRunLogWithResponse(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*GetRunLogResponse, error)
+
+	// PreviewScheduleWithBodyWithResponse Validate a schedule and list its next scheduled times.
+	//
+	// Returns the times the schedule matches, before each device's spread is added. An interval schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty. An invalid schedule is answered with 422 and field errors.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /schedule-preview (the `PreviewSchedule` operationId).
+	PreviewScheduleWithBodyWithResponse(ctx context.Context, params *PreviewScheduleParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewScheduleResponse, error)
+
+	// PreviewScheduleWithResponse Validate a schedule and list its next scheduled times.
+	//
+	// Returns the times the schedule matches, before each device's spread is added. An interval schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty. An invalid schedule is answered with 422 and field errors.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /schedule-preview (the `PreviewSchedule` operationId).
+	PreviewScheduleWithResponse(ctx context.Context, params *PreviewScheduleParams, body PreviewScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewScheduleResponse, error)
 
 	// ListScopesWithResponse List scopes.
 	//
@@ -8904,6 +9070,54 @@ func (r GetRunLogResponse) ContentType() string {
 	return ""
 }
 
+type PreviewScheduleResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *SchedulePreview
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PreviewScheduleResponse) GetJSON200() *SchedulePreview {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r PreviewScheduleResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PreviewScheduleResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PreviewScheduleResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PreviewScheduleResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PreviewScheduleResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListScopesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10725,6 +10939,36 @@ func (c *ClientWithResponses) GetRunLogWithResponse(ctx context.Context, id ID, 
 		return nil, err
 	}
 	return ParseGetRunLogResponse(rsp)
+}
+
+// PreviewScheduleWithBodyWithResponse Validate a schedule and list its next scheduled times.
+//
+// Returns the times the schedule matches, before each device's spread is added. An interval schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty. An invalid schedule is answered with 422 and field errors.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /schedule-preview (the `PreviewSchedule` operationId).
+func (c *ClientWithResponses) PreviewScheduleWithBodyWithResponse(ctx context.Context, params *PreviewScheduleParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PreviewScheduleResponse, error) {
+	rsp, err := c.PreviewScheduleWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewScheduleResponse(rsp)
+}
+
+// PreviewScheduleWithResponse Validate a schedule and list its next scheduled times.
+//
+// Returns the times the schedule matches, before each device's spread is added. An interval schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty. An invalid schedule is answered with 422 and field errors.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /schedule-preview (the `PreviewSchedule` operationId).
+func (c *ClientWithResponses) PreviewScheduleWithResponse(ctx context.Context, params *PreviewScheduleParams, body PreviewScheduleJSONRequestBody, reqEditors ...RequestEditorFn) (*PreviewScheduleResponse, error) {
+	rsp, err := c.PreviewSchedule(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePreviewScheduleResponse(rsp)
 }
 
 // ListScopesWithResponse List scopes.
@@ -12587,6 +12831,39 @@ func ParseGetRunLogResponse(rsp *http.Response) (*GetRunLogResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest RunLog
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePreviewScheduleResponse parses an HTTP response from a PreviewScheduleWithResponse call
+func ParsePreviewScheduleResponse(rsp *http.Response) (*PreviewScheduleResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PreviewScheduleResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SchedulePreview
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

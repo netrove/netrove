@@ -54,6 +54,51 @@ func TestNextRun(t *testing.T) {
 	}
 }
 
+func TestNextRunCron(t *testing.T) {
+	// Weekdays at 02:00 and 14:00 in Chicago.
+	s := inventory.Schedule{Cron: "0 2,14 * * 1-5", Timezone: "America/Chicago"}
+	loc := s.Location()
+	fri := time.Date(2026, 6, 12, 15, 0, 0, 0, loc) // Friday 15:00
+	n := nextRun(s, "core1", fri).In(loc)
+	if n.Weekday() != time.Monday || n.Hour() != 2 || n.Minute() >= 30 {
+		t.Fatalf("weekend skipped: %v", n)
+	}
+	n2 := nextRun(s, "core1", n).In(loc)
+	if n2.Weekday() != time.Monday || n2.Hour() != 14 || n2.Sub(n) != 12*time.Hour {
+		t.Fatalf("second run of the day: %v", n2)
+	}
+	// Just after a match, a device whose spread has not elapsed yet still
+	// runs for that match.
+	if m := nextRun(s, "core1", n.Add(-time.Second)); !m.Equal(n) {
+		t.Fatalf("due run lost: %v, want %v", m, n)
+	}
+
+	// Devices are spread over at most the gap between matches.
+	every10 := inventory.Schedule{Cron: "*/10 * * * *", Timezone: "UTC"}
+	at := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	for _, dev := range []string{"a", "b", "c", "d", "e", "f"} {
+		r := nextRun(every10, dev, at)
+		if !r.After(at) || r.Sub(at) > 10*time.Minute {
+			t.Fatalf("%s: %v", dev, r)
+		}
+		if r2 := nextRun(every10, dev, r); r2.Sub(r) != 10*time.Minute {
+			t.Fatalf("%s: phase not stable: %v then %v", dev, r, r2)
+		}
+	}
+
+	// 02:30 does not exist in Chicago on 2026-03-08. Like Kubernetes
+	// CronJobs, the match is skipped that day.
+	dst := inventory.Schedule{Cron: "30 2 * * *", Timezone: "America/Chicago"}
+	sat := time.Date(2026, 3, 7, 12, 0, 0, 0, loc)
+	if r := nextRun(dst, "core1", sat).In(loc); r.Day() != 9 || r.Hour() != 2 {
+		t.Fatalf("cron across DST: %v", r)
+	}
+
+	if scheduleKey(s) == scheduleKey(inventory.Schedule{Cron: "0 2 * * *", Timezone: "America/Chicago"}) {
+		t.Fatal("schedule key ignores cron")
+	}
+}
+
 type env struct {
 	s   *Scheduler
 	inv *inventory.Service

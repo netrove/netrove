@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/robfig/cron/v3"
+
 	"github.com/netrove/netrove/internal/validate"
 )
 
@@ -172,11 +174,68 @@ func (s *AccessProfileSpec) validate(v *validate.Errors) {
 	}
 }
 
-// Schedule says when a backup group runs. Exactly one of Every and DailyAt.
+// Schedule says when a backup group runs. Exactly one of Every, DailyAt
+// and Cron.
 type Schedule struct {
-	Every    string `json:"every,omitempty"`
-	DailyAt  string `json:"dailyAt,omitempty"`
+	Every   string `json:"every,omitempty"`
+	DailyAt string `json:"dailyAt,omitempty"`
+	// Cron is a standard five-field cron expression (minute hour
+	// day-of-month month day-of-week) or a descriptor such as @daily,
+	// evaluated in Timezone.
+	Cron     string `json:"cron,omitempty"`
 	Timezone string `json:"timezone"`
+}
+
+var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
+
+// CronSchedule parses Cron in the schedule's time zone.
+func (s Schedule) CronSchedule() (*cron.SpecSchedule, error) {
+	if strings.HasPrefix(s.Cron, "TZ=") || strings.HasPrefix(s.Cron, "CRON_TZ=") {
+		return nil, fmt.Errorf("set the time zone in timezone, not in the expression")
+	}
+	if strings.HasPrefix(s.Cron, "@every") {
+		return nil, fmt.Errorf("use every for intervals, e.g. every: 4h")
+	}
+	sched, err := cronParser.Parse(s.Cron)
+	if err != nil {
+		return nil, err
+	}
+	spec, ok := sched.(*cron.SpecSchedule)
+	if !ok {
+		return nil, fmt.Errorf("unsupported cron expression")
+	}
+	spec.Location = s.Location()
+	return spec, nil
+}
+
+// minCronGap is the shortest time allowed between two runs of a cron
+// schedule.
+const minCronGap = 5 * time.Minute
+
+func validCron(v *validate.Errors, s Schedule) {
+	spec, err := s.CronSchedule()
+	if err != nil {
+		v.Add("spec.schedule.cron", "use a five-field cron expression such as \"0 2 * * *\" (minute hour day-of-month month day-of-week) or @daily: %v", err)
+		return
+	}
+	// Check the gaps over a year of runs, at most 2000 of them.
+	t := spec.Next(time.Date(2026, 1, 1, 0, 0, 0, 0, spec.Location))
+	if t.IsZero() {
+		v.Add("spec.schedule.cron", "the expression never matches a date")
+		return
+	}
+	end := t.AddDate(1, 0, 0)
+	for i := 0; i < 2000 && t.Before(end); i++ {
+		n := spec.Next(t)
+		if n.IsZero() {
+			break
+		}
+		if n.Sub(t) < minCronGap {
+			v.Add("spec.schedule.cron", "runs must be at least %s apart; %s and %s are closer", minCronGap, t.Format("15:04"), n.Format("15:04"))
+			return
+		}
+		t = n
+	}
 }
 
 // Interval returns Every as a duration (zero for daily schedules).
@@ -219,12 +278,7 @@ type BackupGroupSpec struct {
 
 // Default fills unset fields.
 func (s *BackupGroupSpec) Default() {
-	if s.Schedule.Every == "" && s.Schedule.DailyAt == "" {
-		s.Schedule.DailyAt = "02:00"
-	}
-	if s.Schedule.Timezone == "" {
-		s.Schedule.Timezone = "UTC"
-	}
+	s.Schedule.Default()
 	if s.Concurrency == 0 {
 		s.Concurrency = 16
 	}
@@ -259,18 +313,91 @@ func validDuration(v *validate.Errors, field, s string, min, max time.Duration) 
 	return d
 }
 
-func (s *BackupGroupSpec) validate(v *validate.Errors) {
+// Default fills an unset time and time zone.
+func (s *Schedule) Default() {
+	if s.Every == "" && s.DailyAt == "" && s.Cron == "" {
+		s.DailyAt = "02:00"
+	}
+	if s.Timezone == "" {
+		s.Timezone = "UTC"
+	}
+}
+
+func (s Schedule) validate(v *validate.Errors) {
+	n := 0
+	for _, f := range []string{s.Every, s.DailyAt, s.Cron} {
+		if f != "" {
+			n++
+		}
+	}
 	switch {
-	case s.Schedule.Every != "" && s.Schedule.DailyAt != "":
-		v.Add("spec.schedule", "set either every or dailyAt, not both")
-	case s.Schedule.Every != "":
-		validDuration(v, "spec.schedule.every", s.Schedule.Every, 5*time.Minute, 31*24*time.Hour)
-	case !dailyAtRE.MatchString(s.Schedule.DailyAt):
+	case n > 1:
+		v.Add("spec.schedule", "set one of every, dailyAt and cron")
+	case s.Cron != "":
+		validCron(v, s)
+	case s.Every != "":
+		validDuration(v, "spec.schedule.every", s.Every, 5*time.Minute, 31*24*time.Hour)
+	case !dailyAtRE.MatchString(s.DailyAt):
 		v.Add("spec.schedule.dailyAt", "use a 24-hour time such as 02:00")
 	}
-	if _, err := time.LoadLocation(s.Schedule.Timezone); err != nil || s.Schedule.Timezone == "Local" {
+	if _, err := time.LoadLocation(s.Timezone); err != nil || s.Timezone == "Local" {
 		v.Add("spec.schedule.timezone", "use an IANA time zone such as America/Chicago or UTC")
 	}
+}
+
+// Validate checks a schedule on its own, after filling defaults.
+func (s *Schedule) Validate() error {
+	s.Default()
+	var v validate.Errors
+	s.validate(&v)
+	return v.Err()
+}
+
+// DailySpread is the longest per-device offset added to a daily or cron
+// scheduled time, so that thousands of devices do not all connect at once.
+const DailySpread = 30 * time.Minute
+
+// Matches returns the next n times after t at which a daily or cron
+// schedule fires, before per-device spread, and the spread window. Interval
+// schedules have no common times and return none, with the interval as
+// the window. The schedule must be valid.
+func (s Schedule) Matches(t time.Time, n int) ([]time.Time, time.Duration) {
+	if every := s.Interval(); every > 0 {
+		return nil, every
+	}
+	var out []time.Time
+	spread := DailySpread
+	if s.Cron != "" {
+		spec, err := s.CronSchedule()
+		if err != nil {
+			return nil, 0
+		}
+		for f := spec.Next(t); !f.IsZero() && len(out) < n; f = spec.Next(f) {
+			if len(out) > 0 {
+				spread = min(spread, f.Sub(out[len(out)-1]))
+			}
+			out = append(out, f)
+		}
+		return out, spread
+	}
+	at, err := time.Parse("15:04", s.DailyAt)
+	if err != nil {
+		return nil, 0
+	}
+	loc := s.Location()
+	local := t.In(loc)
+	for day := 0; len(out) < n && day < n+2; day++ {
+		d := local.AddDate(0, 0, day)
+		// time.Date normalizes times that fall in a DST gap.
+		if c := time.Date(d.Year(), d.Month(), d.Day(), at.Hour(), at.Minute(), 0, 0, loc); c.After(t) {
+			out = append(out, c)
+		}
+	}
+	return out, spread
+}
+
+func (s *BackupGroupSpec) validate(v *validate.Errors) {
+	s.Schedule.validate(v)
 	if s.Concurrency < 1 || s.Concurrency > 1000 {
 		v.Add("spec.concurrency", "use 1 to 1000")
 	}

@@ -106,6 +106,28 @@ func TestValidationAndReferences(t *testing.T) {
 			}
 		}
 
+		for expr, want := range map[string]string{
+			"0 2 * *":               "five-field",
+			"CRON_TZ=UTC 0 2 * * *": "timezone",
+			"@every 1h":             "every",
+			"* * * * *":             "at least 5m0s apart",
+			"0 0 30 2 *":            "never",
+		} {
+			_, _, err = s.PutBackupGroup(ctx, Object[BackupGroupSpec]{Meta: Meta{Name: "c"}, Spec: BackupGroupSpec{Schedule: Schedule{Cron: expr}}}, CreateOnly)
+			if msg := fields(err)["spec.schedule.cron"]; !strings.Contains(msg, want) {
+				t.Errorf("cron %q: got %q, want %q", expr, msg, want)
+			}
+		}
+		_, _, err = s.PutBackupGroup(ctx, Object[BackupGroupSpec]{Meta: Meta{Name: "c"}, Spec: BackupGroupSpec{Schedule: Schedule{Cron: "@daily", DailyAt: "02:00"}}}, CreateOnly)
+		if fields(err)["spec.schedule"] == "" {
+			t.Errorf("cron and dailyAt together accepted: %v", err)
+		}
+		for _, expr := range []string{"0 */4 * * *", "15 2 * * MON-FRI", "@weekly", "*/5 * * * *"} {
+			if _, _, err := s.PutBackupGroup(ctx, Object[BackupGroupSpec]{Meta: Meta{Name: "ok"}, Spec: BackupGroupSpec{Schedule: Schedule{Cron: expr, Timezone: "Europe/Berlin"}}}, Upsert); err != nil {
+				t.Errorf("cron %q rejected: %v", expr, err)
+			}
+		}
+
 		_, _, err = s.PutAccessProfile(ctx, Object[AccessProfileSpec]{Meta: Meta{Name: "dmz"}, Spec: AccessProfileSpec{Credentials: []string{"ghost"}}}, CreateOnly)
 		if fields(err)["spec.credentials[0]"] == "" {
 			t.Errorf("missing credential not reported: %v", err)

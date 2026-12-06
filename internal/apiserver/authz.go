@@ -86,6 +86,7 @@ var operationAccess = map[string]access{
 	"DeleteAccessProfile": {role: auth.Admin},
 
 	"ListBackupGroups":  {role: auth.Viewer},
+	"PreviewSchedule":   {role: auth.Viewer},
 	"GetBackupGroup":    {role: auth.Viewer},
 	"CreateBackupGroup": {role: auth.Admin},
 	"PutBackupGroup":    {role: auth.Admin},

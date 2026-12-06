@@ -323,6 +323,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/schedule-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate a schedule and list its next scheduled times.
+         * @description Returns the times the schedule matches, before each device's spread is added. An interval schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty. An invalid schedule is answered with 422 and field errors.
+         */
+        post: operations["previewSchedule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/backup-groups/{name}": {
         parameters: {
             query?: never;
@@ -1220,7 +1240,7 @@ export interface components {
         AccessProfileList: {
             items: components["schemas"]["AccessProfile"][];
         };
-        /** @description Set exactly one of every or dailyAt. */
+        /** @description Set exactly one of every, dailyAt and cron. */
         Schedule: {
             /**
              * @description Interval such as 1h, 4h or 24h (at least 5m). Start times are spread across the interval.
@@ -1233,10 +1253,22 @@ export interface components {
              */
             dailyAt?: string;
             /**
+             * @description Five-field cron expression (minute hour day-of-month month day-of-week) or a descriptor such as @daily, @weekly or @hourly, evaluated in timezone. Runs must be at least 5m apart. Start times are spread over the 30 minutes after each match, or up to the next match if that is sooner. A time skipped by a daylight saving change does not run that day.
+             * @example 0 2,14 * * 1-5
+             */
+            cron?: string;
+            /**
              * @description IANA time zone such as America/Chicago.
              * @default UTC
              */
             timezone?: string;
+        };
+        SchedulePreview: {
+            schedule: components["schemas"]["Schedule"];
+            /** @description The next times the schedule matches, in UTC. */
+            nextRuns: string[];
+            /** @description Devices start at a fixed offset of up to this many seconds after each scheduled time. */
+            spreadSeconds: number;
         };
         RetryPolicy: {
             /**
@@ -2275,6 +2307,33 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["BackupGroup"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    previewSchedule: {
+        parameters: {
+            query?: {
+                count?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Schedule"];
+            };
+        };
+        responses: {
+            /** @description The schedule is valid. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SchedulePreview"];
                 };
             };
             default: components["responses"]["Problem"];

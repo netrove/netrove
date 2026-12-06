@@ -246,16 +246,17 @@ func createScopeCmd() *Command {
 
 func createBackupGroupCmd() *Command {
 	var cf clientFlags
-	var every, dailyAt, timezone, description string
+	var every, dailyAt, cronExpr, timezone, description string
 	var concurrency, priority int
 	return &Command{
 		Name:  "backup-group",
 		Short: "Define when a set of devices is backed up",
-		Usage: "NAME (--every 4h | --daily-at 02:00) [--timezone America/Chicago] [flags]",
+		Usage: "NAME (--every 4h | --daily-at 02:00 | --cron '0 2,14 * * 1-5') [--timezone America/Chicago] [flags]",
 		Flags: func(fs *flag.FlagSet) {
 			cf.register(fs)
 			fs.StringVar(&every, "every", "", "interval such as 1h or 4h")
 			fs.StringVar(&dailyAt, "daily-at", "", "daily time HH:MM")
+			fs.StringVar(&cronExpr, "cron", "", "cron expression (minute hour day-of-month month day-of-week) or @daily")
 			fs.StringVar(&timezone, "timezone", "", "IANA time zone (default UTC)")
 			fs.IntVar(&concurrency, "concurrency", 0, "maximum backups at once (default 16)")
 			fs.IntVar(&priority, "priority", 0, "higher runs first when collectors are busy")
@@ -266,7 +267,7 @@ func createBackupGroupCmd() *Command {
 				return err
 			}
 			sched := map[string]any{}
-			for k, v := range map[string]string{"every": every, "dailyAt": dailyAt, "timezone": timezone} {
+			for k, v := range map[string]string{"every": every, "dailyAt": dailyAt, "cron": cronExpr, "timezone": timezone} {
 				if v != "" {
 					sched[k] = v
 				}

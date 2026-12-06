@@ -586,6 +586,38 @@ paths:
                 $ref: "#/components/schemas/BackupGroup"
         default:
           $ref: "#/components/responses/Problem"
+  /schedule-preview:
+    post:
+      operationId: previewSchedule
+      tags: [backup-groups]
+      summary: Validate a schedule and list its next scheduled times.
+      description: >-
+        Returns the times the schedule matches, before each device's spread is added. An interval
+        schedule has no common times: each device runs at its own fixed phase, so nextRuns is empty.
+        An invalid schedule is answered with 422 and field errors.
+      parameters:
+        - name: count
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 5
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Schedule"
+      responses:
+        "200":
+          description: The schedule is valid.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SchedulePreview"
+        default:
+          $ref: "#/components/responses/Problem"
   /backup-groups/{name}:
     parameters:
       - $ref: "#/components/parameters/Name"
@@ -1913,7 +1945,7 @@ components:
             $ref: "#/components/schemas/AccessProfile"
     Schedule:
       type: object
-      description: Set exactly one of every or dailyAt.
+      description: Set exactly one of every, dailyAt and cron.
       properties:
         every:
           type: string
@@ -1923,10 +1955,33 @@ components:
           type: string
           description: Local time HH:MM in timezone. Start times are spread over the following 30 minutes.
           example: "02:00"
+        cron:
+          type: string
+          description: >-
+            Five-field cron expression (minute hour day-of-month month day-of-week) or a descriptor
+            such as @daily, @weekly or @hourly, evaluated in timezone. Runs must be at least 5m apart.
+            Start times are spread over the 30 minutes after each match, or up to the next match if
+            that is sooner. A time skipped by a daylight saving change does not run that day.
+          example: "0 2,14 * * 1-5"
         timezone:
           type: string
           description: IANA time zone such as America/Chicago.
           default: UTC
+    SchedulePreview:
+      type: object
+      required: [schedule, nextRuns, spreadSeconds]
+      properties:
+        schedule:
+          $ref: "#/components/schemas/Schedule"
+        nextRuns:
+          type: array
+          description: The next times the schedule matches, in UTC.
+          items:
+            type: string
+            format: date-time
+        spreadSeconds:
+          type: integer
+          description: Devices start at a fixed offset of up to this many seconds after each scheduled time.
     RetryPolicy:
       type: object
       properties:

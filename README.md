@@ -132,6 +132,17 @@ with `--disable-telnet` to refuse Telnet everywhere.
 netrove create access-profile legacy --credentials tacacs --protocol ssh-then-telnet
 ```
 
+Backup groups run on an interval (`--every 4h`), once a day (`--daily-at
+02:00`) or on a cron expression (`--cron`), in the group's `--timezone`.
+Cron takes the standard five fields (minute, hour, day of month, month, day of
+week) or `@daily`, `@weekly` and `@hourly`. Devices are not all started at
+the same second: each device gets a fixed offset of up to 30 minutes after
+the scheduled time, or up to the next scheduled time if that is sooner.
+
+```sh
+netrove create backup-group business-hours --cron '0 8-18/2 * * 1-5' --timezone America/New_York
+```
+
 Built-in templates: `cisco-ios`, `cisco-nxos`, `cisco-iosxr`, `cisco-asa`,
 `junos`, `arista-eos`, `paloalto-panos`, `fortinet-fortios`, `aruba-aoscx`,
 `f5-bigip` (tmsh shell), `checkpoint-gaia` (Gaia OS settings, not policy),

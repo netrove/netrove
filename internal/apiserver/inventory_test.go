@@ -103,3 +103,32 @@ func TestInventoryAPI(t *testing.T) {
 		t.Fatalf("backup group device count: %s", r.raw)
 	}
 }
+
+func TestSchedulePreview(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	r := e.do("POST", "/schedule-preview?count=3", admin, map[string]any{"cron": "0 2,14 * * 1-5", "timezone": "America/Chicago"})
+	if r.status != 200 || len(r.body["nextRuns"].([]any)) != 3 || r.body["spreadSeconds"].(float64) != 1800 {
+		t.Fatalf("cron preview: %d %s", r.status, r.raw)
+	}
+	r = e.do("POST", "/schedule-preview", admin, map[string]any{"cron": "*/10 * * * *"})
+	if r.status != 200 || len(r.body["nextRuns"].([]any)) != 5 || r.body["spreadSeconds"].(float64) != 600 ||
+		r.body["schedule"].(map[string]any)["timezone"] != "UTC" {
+		t.Fatalf("short cron preview: %d %s", r.status, r.raw)
+	}
+	r = e.do("POST", "/schedule-preview", admin, map[string]any{})
+	if r.status != 200 || r.body["schedule"].(map[string]any)["dailyAt"] != "02:00" || len(r.body["nextRuns"].([]any)) != 5 {
+		t.Fatalf("default preview: %d %s", r.status, r.raw)
+	}
+	r = e.do("POST", "/schedule-preview", admin, map[string]any{"every": "4h"})
+	if r.status != 200 || len(r.body["nextRuns"].([]any)) != 0 || r.body["spreadSeconds"].(float64) != 4*3600 {
+		t.Fatalf("interval preview: %d %s", r.status, r.raw)
+	}
+	r = e.do("POST", "/schedule-preview", admin, map[string]any{"cron": "0 2 * *"})
+	if r.status != 422 || !strings.Contains(r.raw, "spec.schedule.cron") {
+		t.Fatalf("invalid cron: %d %s", r.status, r.raw)
+	}
+	if r := e.do("POST", "/schedule-preview", "", map[string]any{"cron": "@daily"}); r.status != 401 {
+		t.Fatalf("anonymous preview: %d", r.status)
+	}
+}

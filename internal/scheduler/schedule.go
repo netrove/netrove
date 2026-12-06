@@ -9,7 +9,7 @@ import (
 
 // dailySpread is the window over which devices of a daily schedule are
 // spread, so that thousands of devices do not all connect at 02:00:00.
-const dailySpread = 30 * time.Minute
+const dailySpread = inventory.DailySpread
 
 // offset returns a stable per-device offset in [0, window).
 func offset(device string, window time.Duration) time.Duration {
@@ -28,15 +28,20 @@ func offset(device string, window time.Duration) time.Duration {
 // scheduleKey identifies a schedule; a device's next run is recomputed
 // when its group's key changes.
 func scheduleKey(s inventory.Schedule) string {
-	return s.Every + "|" + s.DailyAt + "|" + s.Timezone
+	return s.Every + "|" + s.DailyAt + "|" + s.Cron + "|" + s.Timezone
 }
 
 // nextRun returns the first scheduled time for device strictly after t.
 //
 // Interval schedules run at a fixed per-device phase, so a device backed up
 // every 4h always runs at the same minutes past the hour. Daily schedules
-// run at dailyAt in the group's time zone plus a per-device spread.
+// run at dailyAt in the group's time zone plus a per-device spread. Cron
+// schedules run at each matching time plus a per-device spread of up to
+// dailySpread, never reaching the following match.
 func nextRun(s inventory.Schedule, device string, after time.Time) time.Time {
+	if s.Cron != "" {
+		return nextCron(s, device, after)
+	}
 	if every := s.Interval(); every > 0 {
 		off := offset(device, every)
 		base := after.Add(-off).Truncate(every)
@@ -62,6 +67,31 @@ func nextRun(s inventory.Schedule, device string, after time.Time) time.Time {
 		}
 	}
 	return after.Add(24 * time.Hour).UTC() // unreachable
+}
+
+func nextCron(s inventory.Schedule, device string, after time.Time) time.Time {
+	spec, err := s.CronSchedule()
+	if err != nil {
+		return after.Add(24 * time.Hour).UTC()
+	}
+	// A match up to dailySpread before after may still be due for this
+	// device once its spread is added.
+	fire := spec.Next(after.Add(-dailySpread - time.Second))
+	for range 10000 {
+		if fire.IsZero() {
+			break
+		}
+		following := spec.Next(fire)
+		window := dailySpread
+		if !following.IsZero() {
+			window = min(window, following.Sub(fire))
+		}
+		if cand := fire.Add(offset(device, window)); cand.After(after) {
+			return cand.UTC()
+		}
+		fire = following
+	}
+	return after.Add(24 * time.Hour).UTC()
 }
 
 // backoff returns the wait before retry attempt n+1 after n failed attempts.
