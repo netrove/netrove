@@ -115,11 +115,7 @@ func NewService(db *store.DB) *Service {
 	return &Service{db: db, now: time.Now, lastUsed: map[string]time.Time{}}
 }
 
-func newID() string {
-	b := make([]byte, 16)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
-}
+func newID() string { return store.NewID() }
 
 func hashToken(tok string) string {
 	sum := sha256.Sum256([]byte(tok))
