@@ -7,7 +7,7 @@ PKG        := github.com/netrove/netrove/internal/buildinfo
 LDFLAGS    := -s -w -X $(PKG).Version=$(VERSION) -X $(PKG).Commit=$(COMMIT) -X $(PKG).BuildDate=$(BUILD_DATE)
 IMAGE      ?= netrove/netrove:dev
 
-.PHONY: all build test lint generate check-generate run image clean
+.PHONY: all build test lint generate check-generate ui check-ui run image clean
 
 all: generate lint test build
 
@@ -28,6 +28,15 @@ generate:
 check-generate: generate
 	@git diff --exit-code -- internal/apigen pkg/client || \
 	  (echo "generated code is stale: run 'make generate' and commit the result" >&2; exit 1)
+
+# Rebuilds the web UI into web/dist, which is committed and embedded.
+ui:
+	cd web/ui && npm ci && npm run generate && npm test && npm run build
+
+# Fails when the committed UI bundle or its API types are out of date.
+check-ui: ui
+	@git diff --exit-code -- web/dist web/ui/src/api/schema.d.ts && test -z "$$(git ls-files --others --exclude-standard -- web/dist)" || \
+	  (echo "web UI build is stale: run 'make ui' and commit the result" >&2; exit 1)
 
 # Runs the control plane locally over plain HTTP with state in ./data.
 run:

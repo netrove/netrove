@@ -48,6 +48,19 @@ jobs:
       - name: Test
         run: go test -race -coverprofile=coverage.out ./...
 
+  web:
+    name: Web UI
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/ui/package-lock.json
+      - name: Build, test and check the committed bundle
+        run: make check-ui
+
   lint:
     name: Lint
     runs-on: ubuntu-latest

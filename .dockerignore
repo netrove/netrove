@@ -4,3 +4,4 @@ bin
 dist
 *.test
 coverage.out
+web/ui/node_modules

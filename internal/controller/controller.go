@@ -115,7 +115,7 @@ func (c *Controller) Handler() http.Handler {
 		Scheduler: c.scheduler, Versions: c.versions, Outputs: c.outputs, Nodes: c.nodes,
 		CertSHA256: func() string { v, _ := c.certSHA256.Load().(string); return v },
 	}).Handler())
-	mux.Handle("/", http.FileServerFS(web.FS()))
+	mux.Handle("/", web.Handler())
 	for _, register := range c.ext.Routes {
 		register(mux)
 	}

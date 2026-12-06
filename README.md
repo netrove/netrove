@@ -40,12 +40,12 @@ docker run -d --name netrove -p 8443:8443 -v netrove-data:/data netrove/netrove
 
 On first start Netrove creates a self-signed certificate; pass `--tls-cert`
 and `--tls-key` (or `NETROVE_TLS_CERT` and `NETROVE_TLS_KEY`) to use your
-own. The management UI is not part of this build yet, so use the CLI, which
-is built into the same binary.
+own. The management UI is served at https://localhost:8443; the CLI is built
+into the same binary.
 
 There is no default password. Until the first admin exists, the controller
-prints a one-time setup code in its log (`docker logs netrove`). Use it to
-create the admin account:
+prints a one-time setup code in its log (`docker logs netrove`). Open the UI
+and enter it to create the admin account, or use the CLI:
 
 ```sh
 docker exec -it netrove netrove setup --server https://localhost:8443 \

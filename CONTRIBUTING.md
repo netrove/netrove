@@ -6,7 +6,8 @@ v0.2.
 
 ## Development
 
-You need Go (see the version in `go.mod`) and, for image builds, Docker.
+You need Go (see the version in `go.mod`), Node.js 22 or later for the web
+UI, and, for image builds, Docker.
 
 ```sh
 make test       # unit tests with the race detector
@@ -14,6 +15,23 @@ make lint       # go vet + golangci-lint
 make generate   # regenerate code from api/openapi.yaml
 make run        # run the control plane on http://127.0.0.1:8080 with state in ./data
 make image      # build the container image
+make ui         # rebuild the web UI into web/dist (commit the result)
+```
+
+### Web UI
+
+The management UI is a React and Vite app in `web/ui`. Its build output in
+`web/dist` is committed and embedded into the binary, so `go build` needs no
+Node.js; CI rebuilds it and fails when the committed bundle is stale. It uses
+only the public REST API, with TypeScript types generated from
+`api/openapi.yaml` (`npm run generate`).
+
+```sh
+cd web/ui
+npm ci
+npm run dev     # http://localhost:5173, proxies /api to `make run` on :8080
+npm test        # unit tests
+npm run build   # type-check and build into ../dist
 ```
 
 ### Databases
