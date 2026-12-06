@@ -164,6 +164,48 @@ func (e RunReason) Valid() bool {
 	}
 }
 
+// Defines values for RunLogLineLevel.
+const (
+	Error RunLogLineLevel = "error"
+	Info  RunLogLineLevel = "info"
+	Warn  RunLogLineLevel = "warn"
+)
+
+// Valid indicates whether the value is a known member of the RunLogLineLevel enum.
+func (e RunLogLineLevel) Valid() bool {
+	switch e {
+	case Error:
+		return true
+	case Info:
+		return true
+	case Warn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunLogLineSource.
+const (
+	Collector  RunLogLineSource = "collector"
+	Controller RunLogLineSource = "controller"
+	Output     RunLogLineSource = "output"
+)
+
+// Valid indicates whether the value is a known member of the RunLogLineSource enum.
+func (e RunLogLineSource) Valid() bool {
+	switch e {
+	case Collector:
+		return true
+	case Controller:
+		return true
+	case Output:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunState.
 const (
 	RunStateFailed    RunState = "failed"
@@ -639,6 +681,29 @@ type RunList struct {
 	Next *string `json:"next,omitempty"`
 }
 
+// RunLog defines model for RunLog.
+type RunLog struct {
+	Items []RunLogLine `json:"items"`
+	State RunState     `json:"state"`
+}
+
+// RunLogLine defines model for RunLogLine.
+type RunLogLine struct {
+	At      time.Time       `json:"at"`
+	Level   RunLogLineLevel `json:"level"`
+	Message string          `json:"message"`
+	Seq     int             `json:"seq"`
+
+	// Source Who wrote the line.
+	Source RunLogLineSource `json:"source"`
+}
+
+// RunLogLineLevel defines model for RunLogLine.Level.
+type RunLogLineLevel string
+
+// RunLogLineSource Who wrote the line.
+type RunLogLineSource string
+
 // RunState defines model for RunState.
 type RunState string
 
@@ -873,6 +938,12 @@ type ListRunsParams struct {
 	Before *string `form:"before,omitempty" json:"before,omitempty"`
 }
 
+// GetRunLogParams defines parameters for GetRunLog.
+type GetRunLogParams struct {
+	// After Only lines with a greater seq.
+	After *int `form:"after,omitempty" json:"after,omitempty"`
+}
+
 // CreateAccessProfileJSONRequestBody defines body for CreateAccessProfile for application/json ContentType.
 type CreateAccessProfileJSONRequestBody = AccessProfile
 
@@ -1031,6 +1102,9 @@ type ServerInterface interface {
 	// GetRun Get a run with its step-by-step trace and deliveries.
 	// (GET /runs/{id})
 	GetRun(w http.ResponseWriter, r *http.Request, id ID)
+	// GetRunLog Get a run's log, line by line.
+	// (GET /runs/{id}/log)
+	GetRunLog(w http.ResponseWriter, r *http.Request, id ID, params GetRunLogParams)
 	// GetSetupStatus Report whether first-time setup is still required.
 	// (GET /setup)
 	GetSetupStatus(w http.ResponseWriter, r *http.Request)
@@ -2003,6 +2077,48 @@ func (siw *ServerInterfaceWrapper) GetRun(w http.ResponseWriter, r *http.Request
 	handler.ServeHTTP(w, r)
 }
 
+// GetRunLog operation middleware
+func (siw *ServerInterfaceWrapper) GetRunLog(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params GetRunLogParams
+
+	// ------------- Optional query parameter "after" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "after", r.URL.Query(), &params.After, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "after"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "after", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRunLog(w, r, id, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSetupStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetSetupStatus(w http.ResponseWriter, r *http.Request) {
 
@@ -2428,6 +2544,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices/{name}/diff", wrapper.DiffDeviceVersions)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs", wrapper.ListRuns)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{id}", wrapper.GetRun)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{id}/log", wrapper.GetRunLog)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/failure-classes", wrapper.ListFailureClasses)
 
 	return m
@@ -3907,6 +4024,46 @@ func (response GetRundefaultApplicationProblemPlusJSONResponse) VisitGetRunRespo
 	return err
 }
 
+type GetRunLogRequestObject struct {
+	Id     ID `json:"id"`
+	Params GetRunLogParams
+}
+
+type GetRunLogResponseObject interface {
+	VisitGetRunLogResponse(w http.ResponseWriter) error
+}
+
+type GetRunLog200JSONResponse RunLog
+
+func (response GetRunLog200JSONResponse) VisitGetRunLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunLogdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRunLogdefaultApplicationProblemPlusJSONResponse) VisitGetRunLogResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSetupStatusRequestObject struct {
 }
 
@@ -4562,6 +4719,9 @@ type StrictServerInterface interface {
 	// GetRun Get a run with its step-by-step trace and deliveries.
 	// (GET /runs/{id})
 	GetRun(ctx context.Context, request GetRunRequestObject) (GetRunResponseObject, error)
+	// GetRunLog Get a run's log, line by line.
+	// (GET /runs/{id}/log)
+	GetRunLog(ctx context.Context, request GetRunLogRequestObject) (GetRunLogResponseObject, error)
 	// GetSetupStatus Report whether first-time setup is still required.
 	// (GET /setup)
 	GetSetupStatus(ctx context.Context, request GetSetupStatusRequestObject) (GetSetupStatusResponseObject, error)
@@ -5641,6 +5801,33 @@ func (sh *strictHandler) GetRun(w http.ResponseWriter, r *http.Request, id ID) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetRunResponseObject); ok {
 		if err := validResponse.VisitGetRunResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRunLog operation middleware
+func (sh *strictHandler) GetRunLog(w http.ResponseWriter, r *http.Request, id ID, params GetRunLogParams) {
+	var request GetRunLogRequestObject
+
+	request.Id = id
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRunLog(ctx, request.(GetRunLogRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRunLog")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRunLogResponseObject); ok {
+		if err := validResponse.VisitGetRunLogResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

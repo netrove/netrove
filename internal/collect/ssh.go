@@ -29,6 +29,8 @@ type Progress struct {
 	Current string `json:"current,omitempty"`
 	// Steps are the steps finished so far.
 	Steps []Step `json:"steps"`
+	// Log is the whole log so far.
+	Log []LogLine `json:"log,omitempty"`
 }
 
 // RunWithProgress is Run, calling progress (when not nil) as each step
@@ -41,17 +43,30 @@ func RunWithProgress(ctx context.Context, job Job, progress func(Progress)) *Res
 }
 
 type runner struct {
-	job      Job
-	res      *Result
-	tpl      *templates.Template
-	progress func(Progress)
+	job         Job
+	res         *Result
+	tpl         *templates.Template
+	progress    func(Progress)
+	current     string
+	hostKeyNote string
 }
 
 // begin reports that a step started.
 func (r *runner) begin(name string) {
+	r.current = name
+	r.report()
+}
+
+func (r *runner) report() {
 	if r.progress != nil {
-		r.progress(Progress{Current: name, Steps: append([]Step(nil), r.res.Steps...)})
+		r.progress(Progress{Current: r.current, Steps: append([]Step(nil), r.res.Steps...), Log: append([]LogLine(nil), r.res.Log...)})
 	}
+}
+
+// logf adds a line to the run's log. Secrets never reach it: commands are
+// logged, but passwords sent to prompts are not.
+func (r *runner) logf(level, format string, args ...any) {
+	r.res.Log = append(r.res.Log, LogLine{At: time.Now().UTC(), Level: level, Message: fmt.Sprintf(format, args...)})
 }
 
 // fail records the failure of a step.
@@ -59,14 +74,23 @@ func (r *runner) fail(class failure.Class, format string, args ...any) {
 	if r.res.FailureClass == "" {
 		r.res.FailureClass = class
 		r.res.Message = fmt.Sprintf(format, args...)
+		r.logf("error", "backup failed: %s: %s", class, r.res.Message)
 	}
 }
 
 func (r *runner) step(name string, start time.Time, ok bool, detail string) {
-	r.res.Steps = append(r.res.Steps, Step{Name: name, Duration: Duration(time.Since(start)), OK: ok, Detail: detail})
-	if r.progress != nil {
-		r.progress(Progress{Steps: append([]Step(nil), r.res.Steps...)})
+	d := time.Since(start)
+	r.res.Steps = append(r.res.Steps, Step{Name: name, Duration: Duration(d), OK: ok, Detail: detail})
+	if detail != "" {
+		detail = ": " + detail
 	}
+	if ok {
+		r.logf("info", "step %q done in %s%s", name, d.Round(time.Millisecond), detail)
+	} else {
+		r.logf("error", "step %q failed after %s%s", name, d.Round(time.Millisecond), detail)
+	}
+	r.current = ""
+	r.report()
 }
 
 func (r *runner) run(ctx context.Context) {
@@ -76,6 +100,8 @@ func (r *runner) run(ctx context.Context) {
 		return
 	}
 	r.tpl = tpl
+	r.logf("info", "backing up %s at %s port %d with template %s (connect timeout %s, command timeout %s)",
+		r.job.Device, r.job.Address, r.job.Port, r.job.Template, time.Duration(r.job.ConnectTimeout), time.Duration(r.job.CommandTimeout))
 	if len(r.job.Credentials) == 0 {
 		r.fail(failure.AuthFailed, "the access profile has no credentials")
 		return
@@ -84,9 +110,15 @@ func (r *runner) run(ctx context.Context) {
 	if client == nil {
 		return
 	}
-	defer func() { _ = client.Close() }()
+	defer func() {
+		_ = client.Close()
+		r.logf("info", "disconnected")
+	}()
 	r.res.CredentialUsed = cred.Name
 	r.shell(ctx, client, cred)
+	if r.res.FailureClass == "" {
+		r.logf("info", "collected %d command outputs", len(r.res.Outputs))
+	}
 }
 
 func (r *runner) timeouts() (connect, command time.Duration) {
@@ -108,7 +140,9 @@ func (r *runner) connect(ctx context.Context) (*ssh.Client, Credential) {
 	start := time.Now()
 	r.begin("connect")
 	var authFailures []string
-	for _, cred := range r.job.Credentials {
+	for i, cred := range r.job.Credentials {
+		r.logf("info", "connecting to %s", addr)
+		dialStart := time.Now()
 		conn, err := (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, "tcp", addr)
 		if err != nil {
 			class, msg := classifyDial(err)
@@ -122,11 +156,14 @@ func (r *runner) connect(ctx context.Context) (*ssh.Client, Credential) {
 			authFailures = append(authFailures, fmt.Sprintf("%s: %v", cred.Name, err))
 			continue
 		}
+		r.logf("info", "TCP connected in %s; trying credential %d of %d: %s (user %s, %s)",
+			time.Since(dialStart).Round(time.Millisecond), i+1, len(r.job.Credentials), cred.Name, cred.Username, authKinds(cred))
 		_ = conn.SetDeadline(time.Now().Add(connectTimeout))
 		c, chans, reqs, err := ssh.NewClientConn(conn, addr, cfg)
 		if err != nil {
 			_ = conn.Close()
 			if isAuthError(err) {
+				r.logf("warn", "credential %s was rejected by the device", cred.Name)
 				authFailures = append(authFailures, fmt.Sprintf("%s (user %s): rejected", cred.Name, cred.Username))
 				continue
 			}
@@ -136,12 +173,27 @@ func (r *runner) connect(ctx context.Context) (*ssh.Client, Credential) {
 			return nil, Credential{}
 		}
 		_ = conn.SetDeadline(time.Time{})
+		r.logf("info", "SSH session established: server %q, host key %s", string(c.ServerVersion()), r.hostKeyNote)
 		r.step("connect", start, true, fmt.Sprintf("logged in as %s with credential %s", cred.Username, cred.Name))
 		return ssh.NewClient(c, chans, reqs), cred
 	}
 	r.step("connect", start, false, "authentication failed")
 	r.fail(failure.AuthFailed, "every credential was rejected: %s", strings.Join(authFailures, "; "))
 	return nil, Credential{}
+}
+
+func authKinds(c Credential) string {
+	var k []string
+	if c.PrivateKey != "" {
+		k = append(k, "key")
+	}
+	if c.Password != "" {
+		k = append(k, "password")
+	}
+	if len(k) == 0 {
+		return "no secret"
+	}
+	return strings.Join(k, " and ")
 }
 
 func (r *runner) clientConfig(cred Credential, timeout time.Duration) (*ssh.ClientConfig, error) {
@@ -191,8 +243,15 @@ var errHostKeyChanged = errors.New("host key changed")
 func (r *runner) checkHostKey(_ string, _ net.Addr, key ssh.PublicKey) error {
 	seen := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(key)))
 	r.res.HostKey = seen
-	if r.job.HostKey != "" && r.job.HostKey != seen {
+	fp := ssh.FingerprintSHA256(key)
+	switch {
+	case r.job.HostKey == "":
+		r.hostKeyNote = fp + " (first contact, now trusted)"
+	case r.job.HostKey != seen:
+		r.logf("error", "host key %s %s differs from the trusted key; refusing to connect", key.Type(), fp)
 		return errHostKeyChanged
+	default:
+		r.hostKeyNote = fp + " (matches the trusted key)"
 	}
 	return nil
 }
@@ -269,6 +328,7 @@ func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential)
 	}
 	term := newTerminal(stdout, stdin)
 	prompt := r.tpl.Prompt()
+	r.logf("info", "shell opened; waiting for a prompt matching %q", r.tpl.Spec.Prompt)
 
 	text, _, err := term.waitFor(ctx, cmdTimeout, prompt)
 	if err != nil {
@@ -286,6 +346,7 @@ func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential)
 	for _, cmd := range r.tpl.Spec.Setup {
 		start := time.Now()
 		r.begin(cmd)
+		r.logf("info", "sending setup command: %s", cmd)
 		if err := term.send(cmd); err != nil {
 			r.fail(failure.Unreachable, "the connection dropped: %v", err)
 			return
@@ -302,6 +363,8 @@ func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential)
 	for _, cmd := range r.tpl.Spec.Commands {
 		start := time.Now()
 		r.begin(cmd.Run)
+		r.logf("info", "sending command: %s", cmd.Run)
+		pagesBefore := term.pages
 		if err := term.send(cmd.Run); err != nil {
 			r.fail(failure.Unreachable, "the connection dropped: %v", err)
 			return
@@ -317,11 +380,16 @@ func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential)
 			r.fail(class, "%q failed: %s", cmd.Run, strings.TrimSpace(match))
 			return
 		}
-		r.step(cmd.Run, start, true, fmt.Sprintf("%d bytes", len(out)))
+		detail := fmt.Sprintf("%d bytes, %d lines", len(out), strings.Count(out, "\n")+1)
+		if p := term.pages - pagesBefore; p > 0 {
+			detail += fmt.Sprintf(", answered %d pager prompts", p)
+		}
+		r.step(cmd.Run, start, true, detail)
 		outputs = append(outputs, out)
 	}
 	r.res.Outputs = outputs
 	if r.tpl.Spec.Exit != "" {
+		r.logf("info", "sending exit command: %s", r.tpl.Spec.Exit)
 		_ = term.send(r.tpl.Spec.Exit)
 	}
 }
@@ -329,6 +397,7 @@ func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential)
 func (r *runner) enable(ctx context.Context, term *terminal, cred Credential, timeout time.Duration) bool {
 	start := time.Now()
 	r.begin("enable")
+	r.logf("info", "entering privileged mode: sending %q", r.tpl.Spec.Enable.Send)
 	prompt := r.tpl.Prompt()
 	if err := term.send(r.tpl.Spec.Enable.Send); err != nil {
 		r.fail(failure.Unreachable, "the connection dropped: %v", err)
@@ -346,6 +415,7 @@ func (r *runner) enable(ctx context.Context, term *terminal, cred Credential, ti
 			r.fail(failure.AuthFailed, "the device asked for an enable password, but credential %s has none", cred.Name)
 			return false
 		}
+		r.logf("info", "device asked for the enable password; sending the one from credential %s", cred.Name)
 		if err := term.send(cred.EnablePassword); err != nil {
 			r.fail(failure.Unreachable, "the connection dropped: %v", err)
 			return false

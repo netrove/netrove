@@ -363,3 +363,31 @@ func (s *Server) ListFailureClasses(context.Context, apigen.ListFailureClassesRe
 	}
 	return out, nil
 }
+
+// GetRunLog implements GET /runs/{id}/log.
+func (s *Server) GetRunLog(ctx context.Context, r apigen.GetRunLogRequestObject) (apigen.GetRunLogResponseObject, error) {
+	if s.Scheduler == nil {
+		return nil, errBackupsUnavailable
+	}
+	run, err := s.Scheduler.GetRun(ctx, r.Id)
+	if errors.Is(err, scheduler.ErrNotFound) {
+		return nil, notFoundf("run %q does not exist", r.Id)
+	}
+	if err != nil {
+		return nil, err
+	}
+	after := 0
+	if r.Params.After != nil {
+		after = *r.Params.After
+	}
+	lines, err := s.Scheduler.Log(ctx, r.Id, after)
+	if err != nil {
+		return nil, err
+	}
+	out := apigen.GetRunLog200JSONResponse{State: apigen.RunState(run.State), Items: make([]apigen.RunLogLine, 0, len(lines))}
+	for _, l := range lines {
+		out.Items = append(out.Items, apigen.RunLogLine{Seq: l.Seq, At: l.At, Level: apigen.RunLogLineLevel(l.Level),
+			Source: apigen.RunLogLineSource(l.Source), Message: l.Message})
+	}
+	return out, nil
+}

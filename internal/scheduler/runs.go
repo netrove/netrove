@@ -5,11 +5,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/netrove/netrove/internal/collect"
 	"github.com/netrove/netrove/internal/failure"
+	"github.com/netrove/netrove/internal/runlog"
 	"github.com/netrove/netrove/internal/store"
 )
 
@@ -200,6 +202,29 @@ func (s *Scheduler) activeRun(ctx context.Context, q queryer, device string) (*R
 }
 
 func (s *Scheduler) insertRun(ctx context.Context, q queryer, r *Run) error {
+	if err := s.insertRunRow(ctx, q, r); err != nil {
+		return err
+	}
+	if r.State != StateQueued {
+		return nil
+	}
+	msg := fmt.Sprintf("queued for %s: %s backup", r.Device, r.Reason)
+	switch r.Reason {
+	case ReasonManual:
+		if r.RequestedBy != "" {
+			msg += " requested by " + r.RequestedBy
+		}
+		if r.Force {
+			msg += ", forced past the shrink guard"
+		}
+	case ReasonRetry:
+		msg += fmt.Sprintf(", attempt %d, not before %s", r.Attempt, r.NotBefore.UTC().Format(time.RFC3339))
+	}
+	msg += fmt.Sprintf(" (backup group %s, node pool %s)", r.BackupGroup, r.NodePool)
+	return runlog.Append(ctx, s.db, q, r.ID, runlog.Entry{At: r.QueuedAt, Level: runlog.Info, Source: runlog.Controller, Message: msg})
+}
+
+func (s *Scheduler) insertRunRow(ctx context.Context, q queryer, r *Run) error {
 	steps, _ := json.Marshal(r.Steps)
 	if r.Steps == nil {
 		steps = []byte("[]")
@@ -216,3 +241,8 @@ func (s *Scheduler) insertRun(ctx context.Context, q queryer, r *Run) error {
 type sqlTx = sql.Tx
 
 var sqlErrNoRows = sql.ErrNoRows
+
+// Log returns a run's log lines after seq.
+func (s *Scheduler) Log(ctx context.Context, runID string, after int) ([]runlog.Line, error) {
+	return runlog.List(ctx, s.db, runID, after)
+}

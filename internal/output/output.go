@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	neturl "net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -26,6 +27,7 @@ import (
 	gitssh "github.com/go-git/go-git/v5/plumbing/transport/ssh"
 
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/runlog"
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/versions"
 )
@@ -57,6 +59,30 @@ type Delivery struct {
 	LastError     string
 	CreatedAt     time.Time
 	DeliveredAt   time.Time
+
+	runID string // the run that created the version, for its log
+}
+
+func label(d *Delivery) string { return "output " + d.OutputGroup + "/" + d.Target }
+
+// logf adds an output line to a run's log; failures are only logged.
+func (s *Service) logf(ctx context.Context, runID, level, format string, args ...any) {
+	if runID == "" {
+		return
+	}
+	if err := runlog.Printf(ctx, s.db, s.db, runID, runlog.Output, level, format, args...); err != nil {
+		s.log.Warn("could not write a run's log", "run", runID, "err", err)
+	}
+}
+
+// runOf finds the run that created a delivery's version.
+func (s *Service) runOf(ctx context.Context, d *Delivery) string {
+	if d.runID == "" {
+		if v, err := s.versions.GetByID(ctx, d.VersionID); err == nil {
+			d.runID = v.RunID
+		}
+	}
+	return d.runID
 }
 
 // Service delivers versions.
@@ -109,6 +135,12 @@ func (s *Service) Enqueue(ctx context.Context, device string, v *versions.Versio
 		if err != nil {
 			return fmt.Errorf("queue delivery to %s: %w", t.Name, err)
 		}
+		kind := "git"
+		if t.Git != nil {
+			repo, file := Location(*t.Git, device, dev.Spec.Group)
+			kind = fmt.Sprintf("git repository %s, file %s", repo, file)
+		}
+		s.logf(ctx, v.RunID, runlog.Info, "output %s/%s: queued version %d for delivery (%s)", og.Meta.Name, t.Name, v.Number, kind)
 	}
 	if len(og.Spec.Targets) > 0 {
 		select {
@@ -258,11 +290,15 @@ func (s *Service) ProcessDue(ctx context.Context) (int, error) {
 	}
 	for _, key := range order {
 		pr := repos[key]
+		url := RemoteURL(pr.target, pr.group)
+		start := time.Now()
 		err := s.pushRepo(ctx, pr)
 		for _, d := range pr.ids {
 			if err != nil {
 				s.retry(ctx, d, err)
 			} else {
+				s.logf(ctx, d.runID, runlog.Info, "%s: pushed repository %s to %s branch %s in %s",
+					label(d), key, redactURL(url), pr.target.RemoteBranch, time.Since(start).Round(time.Millisecond))
 				s.mark(ctx, d, StateDelivered, "")
 			}
 		}
@@ -329,9 +365,17 @@ func (s *Service) commit(ctx context.Context, d *Delivery, repos map[string]*pen
 	msg := fmt.Sprintf("%s: version %d (+%d -%d)\n\nNetrove-Device: %s\nNetrove-Version: %d\nNetrove-Run: %s\n",
 		d.Device, v.Number, v.LinesAdded, v.LinesRemoved, d.Device, v.Number, v.RunID)
 	sig := object.Signature{Name: target.AuthorName, Email: target.AuthorEmail, When: v.CreatedAt}
-	if _, _, err := commitFile(pr.repo, file, []byte(content), msg, sig); err != nil {
+	h, changed, err := commitFile(pr.repo, file, []byte(content), msg, sig)
+	if err != nil {
 		return "", nil, fmt.Errorf("commit %s to %s: %w", file, repoRel, err)
 	}
+	if changed {
+		s.logf(ctx, v.RunID, runlog.Info, "%s: committed version %d as %s in repository %s, file %s",
+			label(d), v.Number, h.String()[:10], repoRel, file)
+	} else {
+		s.logf(ctx, v.RunID, runlog.Info, "%s: repository %s already has this content in %s; nothing to commit", label(d), repoRel, file)
+	}
+	d.runID = v.RunID
 	return key, pr, nil
 }
 
@@ -400,6 +444,14 @@ func (s *Service) remoteAuth(ctx context.Context, t inventory.GitTarget) (transp
 }
 
 func (s *Service) mark(ctx context.Context, d *Delivery, state, msg string) {
+	switch state {
+	case StateDelivered:
+		s.logf(ctx, s.runOf(ctx, d), runlog.Info, "%s: delivered", label(d))
+	case StateSuperseded:
+		s.logf(ctx, s.runOf(ctx, d), runlog.Info, "%s: skipped because a newer version of %s was already delivered", label(d), d.Device)
+	case StateFailed:
+		s.logf(ctx, s.runOf(ctx, d), runlog.Error, "%s: delivery failed for good: %s", label(d), msg)
+	}
 	delivered := int64(0)
 	if state == StateDelivered {
 		delivered = s.now().Unix()
@@ -425,6 +477,7 @@ func (s *Service) retry(ctx context.Context, d *Delivery, cause error) {
 		wait *= 2
 	}
 	wait = min(wait, 30*time.Minute)
+	s.logf(ctx, s.runOf(ctx, d), runlog.Warn, "%s: attempt %d failed: %v; retrying in %s", label(d), attempts, cause, wait)
 	if _, err := s.db.ExecContext(ctx, s.db.Rebind(
 		"UPDATE deliveries SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?"),
 		attempts, s.now().Add(wait).Unix(), cause.Error(), d.ID); err != nil {
@@ -432,4 +485,12 @@ func (s *Service) retry(ctx context.Context, d *Delivery, cause error) {
 	}
 	s.log.Warn("delivery failed; will retry", "device", d.Device, "target", d.Target,
 		"attempt", attempts, "retry_in", wait.String(), "err", cause)
+}
+
+// redactURL removes any password from a remote URL before logging it.
+func redactURL(raw string) string {
+	if u, err := neturl.Parse(raw); err == nil && u.User != nil {
+		return u.Redacted()
+	}
+	return raw
 }

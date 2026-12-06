@@ -86,6 +86,24 @@ func TestBackupCommandsEndToEnd(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	out = h.ok("", "logs", "--device", "core-sw01")
+	for _, want := range []string{
+		"controller queued for core-sw01: manual backup requested by admin",
+		"claimed by collector builtin",
+		"collector  connecting to 127.0.0.1:",
+		"trying credential 1 of 1: tacacs",
+		"sending command: show running-config",
+		"rendered the configuration with template cisco-ios",
+		"saved version 1",
+		"backup succeeded",
+		"output     output default/git: queued version 1",
+		"committed version 1 as",
+		"output default/git: delivered",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("logs lack %q:\n%s", want, out)
+		}
+	}
 	h.ok("", "reset-breaker", "core-sw01")
 	h.ok("", "forget-host-key", "core-sw01")
 }

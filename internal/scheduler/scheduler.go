@@ -29,6 +29,7 @@ import (
 
 	"github.com/netrove/netrove/internal/failure"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/runlog"
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/versions"
 )
@@ -342,8 +343,9 @@ func (s *Scheduler) planDevice(ctx context.Context, name string, dueAt int64,
 	}
 	next := nextRun(g.Spec.Schedule, name, now)
 	queued := false
+	var skipped *Run
 	err = s.db.InTx(ctx, func(tx *sqlTx) error {
-		queued = false
+		queued, skipped = false, nil
 		// Advancing next_run_at conditionally makes planning idempotent
 		// if two control planes ever plan the same device.
 		res, err := tx.ExecContext(ctx, s.db.Rebind(
@@ -370,6 +372,7 @@ func (s *Scheduler) planDevice(ctx context.Context, name string, dueAt int64,
 			r.State = StateSkipped
 			r.FinishedAt = now
 			r.FailureClass = failure.CircuitOpen
+			skipped = r
 			r.Message = fmt.Sprintf("skipped: the circuit breaker opened after %d consecutive failures and stays open until %s; "+
 				"run a backup now to try earlier", st.ConsecutiveFailures, st.BreakerOpenUntil.Format(time.RFC3339))
 			return s.insertRun(ctx, tx, r)
@@ -377,6 +380,9 @@ func (s *Scheduler) planDevice(ctx context.Context, name string, dueAt int64,
 		queued = true
 		return s.insertRun(ctx, tx, r)
 	})
+	if err == nil && skipped != nil {
+		s.logf(ctx, skipped.ID, runlog.Warn, "%s", skipped.Message)
+	}
 	return queued, err
 }
 

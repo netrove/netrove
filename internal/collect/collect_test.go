@@ -158,3 +158,38 @@ func TestCommandOutput(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+func TestRunLogTellsTheWholeStory(t *testing.T) {
+	dev := fakedevice.Start(t, iosDevice())
+	bad := Credential{Name: "old", Username: "backup", Password: "nope"}
+	res := RunWithProgress(context.Background(), job(t, dev, bad, good), nil)
+	if !res.OK() {
+		t.Fatalf("run failed: %s", res.Message)
+	}
+	var b strings.Builder
+	for _, l := range res.Log {
+		b.WriteString(l.Level + " " + l.Message + "\n")
+	}
+	log := b.String()
+	for _, want := range []string{
+		"connecting to 127.0.0.1:",
+		"trying credential 1 of 2: old (user backup, password)",
+		"warn credential old was rejected",
+		"trying credential 2 of 2: tacacs",
+		"first contact, now trusted",
+		"entering privileged mode",
+		"sending the one from credential tacacs",
+		"sending command: show running-config",
+		`step "show running-config" done in`,
+		"disconnected",
+	} {
+		if !strings.Contains(log, want) {
+			t.Errorf("log lacks %q:\n%s", want, log)
+		}
+	}
+	for _, secret := range []string{"pw-good", "en-good", "nope"} {
+		if strings.Contains(log, secret) {
+			t.Fatalf("log leaks %q", secret)
+		}
+	}
+}

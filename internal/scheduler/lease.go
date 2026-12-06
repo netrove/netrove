@@ -11,6 +11,8 @@ import (
 
 	"github.com/netrove/netrove/internal/collect"
 	"github.com/netrove/netrove/internal/failure"
+	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/runlog"
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/versions"
 	"github.com/netrove/netrove/internal/worker"
@@ -120,6 +122,8 @@ func (s *Scheduler) Claim(ctx context.Context, collector string, pools []string,
 
 	leases := make([]Lease, 0, len(claimed))
 	for _, r := range claimed {
+		s.logf(ctx, r.ID, runlog.Info, "claimed by collector %s from node pool %s (attempt %d); the lease lasts %s unless renewed",
+			collector, r.NodePool, r.Attempt, s.LeaseTTL)
 		job, problem, err := s.buildJob(ctx, r)
 		if err != nil || problem != "" {
 			msg := problem
@@ -127,6 +131,7 @@ func (s *Scheduler) Claim(ctx context.Context, collector string, pools []string,
 			if err != nil {
 				msg, class = "could not prepare the backup: "+err.Error(), failure.Internal
 			}
+			s.logf(ctx, r.ID, runlog.Error, "not started: %s", msg)
 			if ferr := s.finish(ctx, r, r.LeaseEpoch, outcome{state: StateSkipped, class: class, message: msg}, nil); ferr != nil {
 				s.log.Error("could not record a run that was not started", "run", r.ID, "err", ferr)
 			}
@@ -227,7 +232,39 @@ func (s *Scheduler) Report(ctx context.Context, collector, runID string, epoch i
 	if n, _ := res.RowsAffected(); n == 0 {
 		return time.Time{}, ErrLeaseLost
 	}
+	if err := s.storeCollectorLog(ctx, runID, p.Log); err != nil {
+		s.log.Warn("could not store a run's log", "run", runID, "err", err)
+	}
 	return expires, nil
+}
+
+// storeCollectorLog stores the collector's log lines not stored yet. The
+// collector always sends its whole log, so a dropped report loses nothing.
+func (s *Scheduler) storeCollectorLog(ctx context.Context, runID string, lines []collect.LogLine) error {
+	if len(lines) == 0 {
+		return nil
+	}
+	return s.db.InTx(ctx, func(tx *sqlTx) error {
+		var stored int
+		if err := tx.QueryRowContext(ctx, s.db.Rebind("SELECT log_lines FROM runs WHERE id = ?"), runID).Scan(&stored); err != nil {
+			return err
+		}
+		if stored >= len(lines) {
+			return nil
+		}
+		if err := runlog.Append(ctx, s.db, tx, runID, runlog.FromCollector(lines[stored:])...); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, s.db.Rebind("UPDATE runs SET log_lines = ? WHERE id = ?"), len(lines), runID)
+		return err
+	})
+}
+
+// logf adds a control plane line to a run's log; failures are only logged.
+func (s *Scheduler) logf(ctx context.Context, runID, level, format string, args ...any) {
+	if err := runlog.Printf(ctx, s.db, s.db, runID, runlog.Controller, level, format, args...); err != nil {
+		s.log.Warn("could not write a run's log", "run", runID, "err", err)
+	}
 }
 
 // Release gives a claimed run back to the queue without counting an
@@ -254,6 +291,8 @@ type outcome struct {
 	changed bool
 	// retryable overrides the class's own retry behavior when set.
 	retryable *bool
+	// log holds the control plane's lines about processing the result.
+	log []string
 }
 
 // Complete records a collector's result: it renders and validates the
@@ -266,6 +305,11 @@ func (s *Scheduler) Complete(ctx context.Context, collector, runID string, epoch
 	}
 	if r.State != StateRunning || r.LeaseEpoch != epoch || r.Collector != collector {
 		return nil, ErrLeaseLost
+	}
+	if res != nil {
+		if err := s.storeCollectorLog(ctx, r.ID, res.Log); err != nil {
+			s.log.Warn("could not store a run's log", "run", r.ID, "err", err)
+		}
 	}
 	out := s.evaluate(ctx, r, res)
 	if err := s.finish(ctx, r, epoch, out, res); err != nil {
@@ -304,30 +348,41 @@ func (s *Scheduler) evaluate(ctx context.Context, r *Run, res *collect.Result) (
 	if !ok {
 		return outcome{state: StateFailed, class: failure.Internal, message: fmt.Sprintf("template %q no longer exists", dev.Spec.Template)}
 	}
+	var notes []string
 	cfg, err := tmpl.Render(res.Outputs)
 	if err != nil {
 		return outcome{state: StateFailed, class: failure.OutputInvalid, message: err.Error()}
 	}
-	if err := tmpl.Validate(cfg); err != nil {
-		return outcome{state: StateFailed, class: failure.OutputInvalid, message: err.Error()}
+	raw := 0
+	for _, o := range res.Outputs {
+		raw += len(o)
 	}
+	notes = append(notes, fmt.Sprintf("rendered the configuration with template %s: %d bytes of command output became %d bytes, %d lines, after filters and secret masking",
+		tmpl.Name(), raw, len(cfg), versions.CountLines(cfg)))
+	if err := tmpl.Validate(cfg); err != nil {
+		return outcome{state: StateFailed, class: failure.OutputInvalid, message: err.Error(), log: notes}
+	}
+	notes = append(notes, "the configuration passed the template's completeness checks")
 	saved, err := s.versions.Save(ctx, versions.SaveRequest{
 		Device: r.Device, Template: tmpl.Name(), RunID: r.ID, Config: cfg, Force: r.Force,
 	})
 	var shrink *versions.ShrinkError
 	if errors.As(err, &shrink) {
 		no := false // the device will return the same output on retry
-		return outcome{state: StateFailed, class: failure.OutputInvalid, message: shrink.Error(), retryable: &no}
+		return outcome{state: StateFailed, class: failure.OutputInvalid, message: shrink.Error(), retryable: &no, log: notes}
 	}
 	if err != nil {
-		return outcome{state: StateFailed, class: failure.Internal, message: "could not store the configuration: " + err.Error()}
+		return outcome{state: StateFailed, class: failure.Internal, message: "could not store the configuration: " + err.Error(), log: notes}
 	}
 	msg := "no change since version " + fmt.Sprint(saved.Version.Number)
 	if saved.Changed {
 		msg = fmt.Sprintf("saved version %d (+%d -%d lines)", saved.Version.Number, saved.Version.LinesAdded, saved.Version.LinesRemoved)
+		notes = append(notes, fmt.Sprintf("%s; sha256 %s", msg, saved.Version.Hash[:12]))
+	} else {
+		notes = append(notes, fmt.Sprintf("the configuration is identical to version %d (sha256 %s), so no version was created", saved.Version.Number, saved.Version.Hash[:12]))
 	}
 	v := saved.Version
-	return outcome{state: StateSucceeded, message: msg, version: &v, changed: saved.Changed}
+	return outcome{state: StateSucceeded, message: msg, version: &v, changed: saved.Changed, log: notes}
 }
 
 // finish writes the outcome of a run held at epoch, updates the device's
@@ -419,6 +474,7 @@ func (s *Scheduler) finish(ctx context.Context, r *Run, epoch int64, out outcome
 	if err != nil {
 		return err
 	}
+	s.logOutcome(ctx, r, out, retry, g, gerr == nil, now)
 	switch out.state {
 	case StateSucceeded:
 		s.log.Info("backup finished", "run", r.ID, "device", r.Device, "changed", out.changed, "message", out.message)
@@ -467,4 +523,50 @@ func during(step string) string {
 		return ""
 	}
 	return fmt.Sprintf(" during step %q", step)
+}
+
+// logOutcome writes the end of a run's story to its log.
+func (s *Scheduler) logOutcome(ctx context.Context, r *Run, out outcome, retry bool,
+	g inventory.Object[inventory.BackupGroupSpec], haveGroup bool, now time.Time) {
+	for _, n := range out.log {
+		s.logf(ctx, r.ID, runlog.Info, "%s", n)
+	}
+	took := ""
+	if !r.StartedAt.IsZero() {
+		took = " after " + now.Sub(r.StartedAt).Round(time.Second).String()
+	}
+	switch out.state {
+	case StateSucceeded:
+		s.logf(ctx, r.ID, runlog.Info, "backup succeeded%s: %s", took, out.message)
+	case StateSkipped:
+		s.logf(ctx, r.ID, runlog.Warn, "backup skipped: %s", out.message)
+	case StateFailed:
+		s.logf(ctx, r.ID, runlog.Error, "backup failed%s: %s: %s", took, out.class, out.message)
+		if info, ok := failure.Lookup(out.class); ok {
+			s.logf(ctx, r.ID, runlog.Info, "advice: %s", info.Advice)
+		}
+		if !haveGroup {
+			return
+		}
+		switch {
+		case retry:
+			wait := backoff(g.Spec.Retry, r.Attempt)
+			s.logf(ctx, r.ID, runlog.Info, "will retry as attempt %d of %d in %s", r.Attempt+1, g.Spec.Retry.Attempts, wait)
+		case r.Attempt >= g.Spec.Retry.Attempts:
+			s.logf(ctx, r.ID, runlog.Info, "no retry: this was attempt %d of %d allowed by backup group %s", r.Attempt, g.Spec.Retry.Attempts, g.Meta.Name)
+		default:
+			s.logf(ctx, r.ID, runlog.Info, "no retry: %s failures do not go away by retrying", out.class)
+		}
+		if !retry {
+			if st, err := s.DeviceState(ctx, r.Device); err == nil {
+				if st.BreakerOpen(now) {
+					s.logf(ctx, r.ID, runlog.Warn, "circuit breaker open after %d consecutive failed backups: scheduled backups of %s pause until %s",
+						st.ConsecutiveFailures, r.Device, st.BreakerOpenUntil.Format(time.RFC3339))
+				} else {
+					s.logf(ctx, r.ID, runlog.Info, "%d consecutive failed backups; the circuit breaker opens at %d",
+						st.ConsecutiveFailures, g.Spec.Breaker.ConsecutiveFailures)
+				}
+			}
+		}
+	}
 }

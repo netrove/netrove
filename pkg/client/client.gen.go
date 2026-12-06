@@ -162,6 +162,48 @@ func (e RunReason) Valid() bool {
 	}
 }
 
+// Defines values for RunLogLineLevel.
+const (
+	Error RunLogLineLevel = "error"
+	Info  RunLogLineLevel = "info"
+	Warn  RunLogLineLevel = "warn"
+)
+
+// Valid indicates whether the value is a known member of the RunLogLineLevel enum.
+func (e RunLogLineLevel) Valid() bool {
+	switch e {
+	case Error:
+		return true
+	case Info:
+		return true
+	case Warn:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunLogLineSource.
+const (
+	Collector  RunLogLineSource = "collector"
+	Controller RunLogLineSource = "controller"
+	Output     RunLogLineSource = "output"
+)
+
+// Valid indicates whether the value is a known member of the RunLogLineSource enum.
+func (e RunLogLineSource) Valid() bool {
+	switch e {
+	case Collector:
+		return true
+	case Controller:
+		return true
+	case Output:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for RunState.
 const (
 	RunStateFailed    RunState = "failed"
@@ -637,6 +679,29 @@ type RunList struct {
 	Next *string `json:"next,omitempty"`
 }
 
+// RunLog defines model for RunLog.
+type RunLog struct {
+	Items []RunLogLine `json:"items"`
+	State RunState     `json:"state"`
+}
+
+// RunLogLine defines model for RunLogLine.
+type RunLogLine struct {
+	At      time.Time       `json:"at"`
+	Level   RunLogLineLevel `json:"level"`
+	Message string          `json:"message"`
+	Seq     int             `json:"seq"`
+
+	// Source Who wrote the line.
+	Source RunLogLineSource `json:"source"`
+}
+
+// RunLogLineLevel defines model for RunLogLine.Level.
+type RunLogLineLevel string
+
+// RunLogLineSource Who wrote the line.
+type RunLogLineSource string
+
 // RunState defines model for RunState.
 type RunState string
 
@@ -869,6 +934,12 @@ type ListRunsParams struct {
 
 	// Before A run ID from the previous page; returns older runs.
 	Before *string `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// GetRunLogParams defines parameters for GetRunLog.
+type GetRunLogParams struct {
+	// After Only lines with a greater seq.
+	After *int `form:"after,omitempty" json:"after,omitempty"`
 }
 
 // CreateAccessProfileJSONRequestBody defines body for CreateAccessProfile for application/json ContentType.
@@ -1342,6 +1413,16 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /runs/{id} (the `GetRun` operationId).
 	GetRun(ctx context.Context, id ID, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetRunLog Get a run's log, line by line.
+	//
+	// Every step of the backup in order: queueing and claiming, the
+	// connection, login, each command and its output size, rendering,
+	// the stored version, and git commits and pushes. Poll with after set
+	// to the last seq seen to follow a running backup.
+	//
+	// Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
+	GetRunLog(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSetupStatus Report whether first-time setup is still required.
 	//
@@ -2280,6 +2361,26 @@ func (c *Client) ListRuns(ctx context.Context, params *ListRunsParams, reqEditor
 // Corresponds with GET /runs/{id} (the `GetRun` operationId).
 func (c *Client) GetRun(ctx context.Context, id ID, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetRunRequest(c.Server, id)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetRunLog Get a run's log, line by line.
+//
+// Every step of the backup in order: queueing and claiming, the
+// connection, login, each command and its output size, rendering,
+// the stored version, and git commits and pushes. Poll with after set
+// to the last seq seen to follow a running backup.
+//
+// Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
+func (c *Client) GetRunLog(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetRunLogRequest(c.Server, id, params)
 	if err != nil {
 		return nil, err
 	}
@@ -4040,6 +4141,67 @@ func NewGetRunRequest(server string, id ID) (*http.Request, error) {
 	return req, nil
 }
 
+// NewGetRunLogRequest constructs an http.Request for the GetRunLog method
+func NewGetRunLogRequest(server string, id ID, params *GetRunLogParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/runs/" + pathParam0 + "/log"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.After != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "after", *params.After, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetSetupStatusRequest constructs an http.Request for the GetSetupStatus method
 func NewGetSetupStatusRequest(server string) (*http.Request, error) {
 	var err error
@@ -4946,6 +5108,18 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /runs/{id} (the `GetRun` operationId).
 	GetRunWithResponse(ctx context.Context, id ID, reqEditors ...RequestEditorFn) (*GetRunResponse, error)
+
+	// GetRunLogWithResponse Get a run's log, line by line.
+	//
+	// Every step of the backup in order: queueing and claiming, the
+	// connection, login, each command and its output size, rendering,
+	// the stored version, and git commits and pushes. Poll with after set
+	// to the last seq seen to follow a running backup.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
+	GetRunLogWithResponse(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*GetRunLogResponse, error)
 
 	// GetSetupStatusWithResponse Report whether first-time setup is still required.
 	//
@@ -6812,6 +6986,54 @@ func (r GetRunResponse) ContentType() string {
 	return ""
 }
 
+type GetRunLogResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RunLog
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetRunLogResponse) GetJSON200() *RunLog {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetRunLogResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetRunLogResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetRunLogResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetRunLogResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetRunLogResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetSetupStatusResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -8161,6 +8383,24 @@ func (c *ClientWithResponses) GetRunWithResponse(ctx context.Context, id ID, req
 		return nil, err
 	}
 	return ParseGetRunResponse(rsp)
+}
+
+// GetRunLogWithResponse Get a run's log, line by line.
+//
+// Every step of the backup in order: queueing and claiming, the
+// connection, login, each command and its output size, rendering,
+// the stored version, and git commits and pushes. Poll with after set
+// to the last seq seen to follow a running backup.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
+func (c *ClientWithResponses) GetRunLogWithResponse(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*GetRunLogResponse, error) {
+	rsp, err := c.GetRunLog(ctx, id, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetRunLogResponse(rsp)
 }
 
 // GetSetupStatusWithResponse Report whether first-time setup is still required.
@@ -9614,6 +9854,39 @@ func ParseGetRunResponse(rsp *http.Response) (*GetRunResponse, error) {
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest Run
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetRunLogResponse parses an HTTP response from a GetRunLogWithResponse call
+func ParseGetRunLogResponse(rsp *http.Response) (*GetRunLogResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetRunLogResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RunLog
 		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

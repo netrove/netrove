@@ -14,6 +14,8 @@ import (
 // session wait for patterns at its end.
 type terminal struct {
 	w io.Writer
+	// pages counts pager prompts answered over the session.
+	pages int
 
 	mu      sync.Mutex
 	buf     strings.Builder
@@ -83,6 +85,7 @@ func (t *terminal) waitFor(ctx context.Context, timeout time.Duration, re *regex
 		}
 		if pagerRE.MatchString(last) && pages < 100000 {
 			pages++
+			t.pages++
 			t.mu.Lock()
 			// Drop the pager prompt itself from the output.
 			s := t.buf.String()

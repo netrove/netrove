@@ -51,6 +51,7 @@ var operationAccess = map[string]access{
 	"DiffDeviceVersions":  {role: auth.Viewer},
 	"ListRuns":            {role: auth.Viewer},
 	"GetRun":              {role: auth.Viewer},
+	"GetRunLog":           {role: auth.Viewer},
 	"ListFailureClasses":  {role: auth.Viewer},
 
 	// Credentials, connection settings, schedules and outputs are admin

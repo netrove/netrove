@@ -42,7 +42,7 @@ func runTerminal(state any) bool {
 
 func backupCmd() *Command {
 	var cf clientFlags
-	var force, wait bool
+	var force, wait, logs bool
 	var timeout time.Duration
 	return &Command{
 		Name:  "backup",
@@ -53,6 +53,7 @@ func backupCmd() *Command {
 			fs.BoolVar(&wait, "wait", false, "wait for the backups to finish and exit non-zero if any failed")
 			fs.BoolVar(&force, "force", false, "store the configuration even if it shrank so much that it looks truncated")
 			fs.DurationVar(&timeout, "timeout", 10*time.Minute, "how long --wait waits")
+			fs.BoolVar(&logs, "logs", false, "with --wait, print each run's log as it happens")
 		},
 		Run: func(ctx context.Context, env *Env, args []string) error {
 			if len(args) == 0 {
@@ -84,6 +85,12 @@ func backupCmd() *Command {
 			defer cancel()
 			failed := 0
 			for _, dev := range args {
+				if logs {
+					fmt.Fprintf(env.Stdout, "--- %s (run %s)\n", dev, ids[dev])
+					if _, err := followLog(ctx, r, env.Stdout, ids[dev]); err != nil {
+						return fmt.Errorf("%s: %w", dev, err)
+					}
+				}
 				run, err := waitRun(ctx, r, ids[dev])
 				if err != nil {
 					return fmt.Errorf("%s: %w", dev, err)
@@ -415,6 +422,104 @@ func devicePostCmd(name, short, action, done string) *Command {
 			}
 			fmt.Fprintf(env.Stdout, "%s: %s\n", args[0], done)
 			return nil
+		},
+	}
+}
+
+// printLog prints a run's log lines after seq and returns the last seq
+// and the run's state.
+func printLog(ctx context.Context, r resolved, w io.Writer, runID string, after int) (int, string, error) {
+	var page map[string]any
+	if _, err := apiDo(ctx, r, http.MethodGet, fmt.Sprintf("/runs/%s/log?after=%d", url.PathEscape(runID), after), nil, &page); err != nil {
+		return after, "", err
+	}
+	items, _ := page["items"].([]any)
+	for _, it := range items {
+		m := it.(map[string]any)
+		level := strings.ToUpper(cell(m["level"]))
+		fmt.Fprintf(w, "%s %-5s %-10s %s\n", logTime(m["at"]), level, cell(m["source"]), cell(m["message"]))
+		if f, ok := m["seq"].(float64); ok {
+			after = int(f)
+		}
+	}
+	return after, cell(page["state"]), nil
+}
+
+func logTime(v any) string {
+	s, _ := v.(string)
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil {
+		return cell(v)
+	}
+	return t.Local().Format("2006-01-02 15:04:05.000")
+}
+
+// followLog prints a run's log until the run and its follow-up retries
+// finish. Deliveries to outputs may add lines shortly after.
+func followLog(ctx context.Context, r resolved, w io.Writer, runID string) (string, error) {
+	after := 0
+	for {
+		var state string
+		var err error
+		after, state, err = printLog(ctx, r, w, runID, after)
+		if err != nil {
+			return "", err
+		}
+		if runTerminal(state) {
+			// Pick up delivery lines written right after the run ended.
+			time.Sleep(1500 * time.Millisecond)
+			_, _, err = printLog(ctx, r, w, runID, after)
+			return runID, err
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+func logsCmd() *Command {
+	var cf clientFlags
+	var follow bool
+	var device string
+	return &Command{
+		Name:  "logs",
+		Short: "Show a backup run's log: connection, login, commands, version and git delivery",
+		Usage: "RUN_ID | --device NAME [-f]",
+		Flags: func(fs *flag.FlagSet) {
+			cf.register(fs)
+			fs.BoolVar(&follow, "f", false, "follow a running backup until it finishes")
+			fs.StringVar(&device, "device", "", "show the latest run of this device")
+		},
+		Run: func(ctx context.Context, env *Env, args []string) error {
+			if (len(args) == 1) == (device != "") || len(args) > 1 {
+				return usageErrorf("give a run ID or --device NAME")
+			}
+			r, err := cf.resolve(env)
+			if err != nil {
+				return err
+			}
+			id := ""
+			if len(args) == 1 {
+				id = args[0]
+			} else {
+				var list map[string]any
+				if _, err := apiDo(ctx, r, http.MethodGet, "/runs?limit=1&device="+url.QueryEscape(device), nil, &list); err != nil {
+					return err
+				}
+				items, _ := list["items"].([]any)
+				if len(items) == 0 {
+					return fmt.Errorf("device %s has no backup runs yet", device)
+				}
+				id = cell(items[0].(map[string]any)["id"])
+			}
+			if follow {
+				_, err := followLog(ctx, r, env.Stdout, id)
+				return err
+			}
+			_, _, err = printLog(ctx, r, env.Stdout, id, 0)
+			return err
 		},
 	}
 }

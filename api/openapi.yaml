@@ -939,6 +939,34 @@ paths:
                 $ref: "#/components/schemas/Run"
         default:
           $ref: "#/components/responses/Problem"
+  /runs/{id}/log:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getRunLog
+      tags: [backups]
+      summary: Get a run's log, line by line.
+      description: |
+        Every step of the backup in order: queueing and claiming, the
+        connection, login, each command and its output size, rendering,
+        the stored version, and git commits and pushes. Poll with after set
+        to the last seq seen to follow a running backup.
+      parameters:
+        - name: after
+          in: query
+          description: Only lines with a greater seq.
+          schema:
+            type: integer
+            default: 0
+      responses:
+        "200":
+          description: Log lines.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunLog"
+        default:
+          $ref: "#/components/responses/Problem"
   /failure-classes:
     get:
       operationId: listFailureClasses
@@ -1146,6 +1174,34 @@ components:
           description: Present on single-run responses for runs that created a version.
           items:
             $ref: "#/components/schemas/Delivery"
+    RunLogLine:
+      type: object
+      required: [seq, at, level, source, message]
+      properties:
+        seq:
+          type: integer
+        at:
+          type: string
+          format: date-time
+        level:
+          type: string
+          enum: [info, warn, error]
+        source:
+          type: string
+          enum: [collector, controller, output]
+          description: Who wrote the line.
+        message:
+          type: string
+    RunLog:
+      type: object
+      required: [items, state]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunLogLine"
+        state:
+          $ref: "#/components/schemas/RunState"
     RunList:
       type: object
       required: [items]

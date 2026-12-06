@@ -52,6 +52,8 @@ type Result struct {
 	Steps        []Step        `json:"steps"`
 	// CredentialUsed names the credential that logged in.
 	CredentialUsed string `json:"credentialUsed,omitempty"`
+	// Log is the run's log, line by line.
+	Log []LogLine `json:"log,omitempty"`
 	// HostKey is the device's SSH host key as seen in this run.
 	HostKey    string    `json:"hostKey,omitempty"`
 	StartedAt  time.Time `json:"startedAt"`
@@ -60,6 +62,13 @@ type Result struct {
 
 // OK reports whether the run succeeded.
 func (r *Result) OK() bool { return r.FailureClass == "" }
+
+// LogLine is one line of a run's log.
+type LogLine struct {
+	At      time.Time `json:"at"`
+	Level   string    `json:"level"` // info, warn or error
+	Message string    `json:"message"`
+}
 
 // Step is one timed phase of a run, shown in the run trace.
 type Step struct {

@@ -31,6 +31,8 @@ CREATE TABLE runs (
 	-- The version this run created or confirmed, if it succeeded.
 	version_id VARCHAR(32) NOT NULL,
 	changed BOOLEAN NOT NULL,
+	-- How many collector log lines are stored in run_log.
+	log_lines INTEGER NOT NULL DEFAULT 0,
 	-- The step a running backup is in, reported live by the collector.
 	current_step VARCHAR(255) NOT NULL,
 	-- JSON array of timed steps, updated live while running.

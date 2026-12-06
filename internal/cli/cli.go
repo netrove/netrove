@@ -67,6 +67,7 @@ func Root() *Command {
 			applyCmd(),
 			describeCmd(),
 			backupCmd(),
+			logsCmd(),
 			showConfigCmd(),
 			diffCmd(),
 			devicePostCmd("reset-breaker", "Close a device's circuit breaker so scheduled backups resume", "reset-breaker", "circuit breaker reset"),
