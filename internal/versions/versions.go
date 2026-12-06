@@ -319,3 +319,28 @@ func (s *Store) content(ctx context.Context, q querier, hash string) (string, er
 	}
 	return string(raw), nil
 }
+
+// LatestNumbers returns each device's latest version number.
+func (s *Store) LatestNumbers(ctx context.Context) (map[string]int64, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT device, MAX(number) FROM config_versions GROUP BY device")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int64{}
+	for rows.Next() {
+		var d string
+		var n int64
+		if err := rows.Scan(&d, &n); err != nil {
+			return nil, err
+		}
+		out[d] = n
+	}
+	return out, rows.Err()
+}
+
+// GetByID returns a version by its ID.
+func (s *Store) GetByID(ctx context.Context, id string) (*Version, error) {
+	return scanVersion(s.db.QueryRowContext(ctx, s.db.Rebind(
+		"SELECT "+versionCols+" FROM config_versions WHERE id = ?"), id))
+}

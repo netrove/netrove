@@ -355,7 +355,7 @@ func deleteTokenCmd() *Command {
 }
 
 func getCmd() *Command {
-	sub := []*Command{getUsersCmd(), getTokensCmd()}
+	sub := []*Command{getUsersCmd(), getTokensCmd(), getRunsCmd(), getVersionsCmd()}
 	for _, r := range resources {
 		sub = append(sub, genericGetCmd(r))
 	}

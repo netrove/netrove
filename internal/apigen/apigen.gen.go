@@ -8,7 +8,9 @@ package apigen
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -24,6 +26,75 @@ const (
 func (e AccessProfileSpecProtocol) Valid() bool {
 	switch e {
 	case Ssh:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for DeliveryState.
+const (
+	DeliveryStateDelivered  DeliveryState = "delivered"
+	DeliveryStateFailed     DeliveryState = "failed"
+	DeliveryStatePending    DeliveryState = "pending"
+	DeliveryStateSuperseded DeliveryState = "superseded"
+)
+
+// Valid indicates whether the value is a known member of the DeliveryState enum.
+func (e DeliveryState) Valid() bool {
+	switch e {
+	case DeliveryStateDelivered:
+		return true
+	case DeliveryStateFailed:
+		return true
+	case DeliveryStatePending:
+		return true
+	case DeliveryStateSuperseded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FailureClassName.
+const (
+	AUTHFAILED      FailureClassName = "AUTH_FAILED"
+	AUTHZDENIED     FailureClassName = "AUTHZ_DENIED"
+	CIRCUITOPEN     FailureClassName = "CIRCUIT_OPEN"
+	COMMANDREJECTED FailureClassName = "COMMAND_REJECTED"
+	CONNECTTIMEOUT  FailureClassName = "CONNECT_TIMEOUT"
+	INTERNAL        FailureClassName = "INTERNAL"
+	OUTPUTINVALID   FailureClassName = "OUTPUT_INVALID"
+	OUTPUTWRITE     FailureClassName = "OUTPUT_WRITE"
+	PROMPTTIMEOUT   FailureClassName = "PROMPT_TIMEOUT"
+	SSHNEGOTIATION  FailureClassName = "SSH_NEGOTIATION"
+	UNREACHABLE     FailureClassName = "UNREACHABLE"
+)
+
+// Valid indicates whether the value is a known member of the FailureClassName enum.
+func (e FailureClassName) Valid() bool {
+	switch e {
+	case AUTHFAILED:
+		return true
+	case AUTHZDENIED:
+		return true
+	case CIRCUITOPEN:
+		return true
+	case COMMANDREJECTED:
+		return true
+	case CONNECTTIMEOUT:
+		return true
+	case INTERNAL:
+		return true
+	case OUTPUTINVALID:
+		return true
+	case OUTPUTWRITE:
+		return true
+	case PROMPTTIMEOUT:
+		return true
+	case SSHNEGOTIATION:
+		return true
+	case UNREACHABLE:
 		return true
 	default:
 		return false
@@ -66,6 +137,54 @@ func (e Role) Valid() bool {
 	case Operator:
 		return true
 	case Viewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunReason.
+const (
+	RunReasonManual   RunReason = "manual"
+	RunReasonRetry    RunReason = "retry"
+	RunReasonSchedule RunReason = "schedule"
+)
+
+// Valid indicates whether the value is a known member of the RunReason enum.
+func (e RunReason) Valid() bool {
+	switch e {
+	case RunReasonManual:
+		return true
+	case RunReasonRetry:
+		return true
+	case RunReasonSchedule:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunState.
+const (
+	RunStateFailed    RunState = "failed"
+	RunStateQueued    RunState = "queued"
+	RunStateRunning   RunState = "running"
+	RunStateSkipped   RunState = "skipped"
+	RunStateSucceeded RunState = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the RunState enum.
+func (e RunState) Valid() bool {
+	switch e {
+	case RunStateFailed:
+		return true
+	case RunStateQueued:
+		return true
+	case RunStateRunning:
+		return true
+	case RunStateSkipped:
+		return true
+	case RunStateSucceeded:
 		return true
 	default:
 		return false
@@ -176,6 +295,12 @@ type BackupGroupSpec struct {
 	Schedule *Schedule `json:"schedule,omitempty"`
 }
 
+// BackupRequest defines model for BackupRequest.
+type BackupRequest struct {
+	// Force Store the configuration even if it shrank so much that it looks truncated.
+	Force *bool `json:"force,omitempty"`
+}
+
 // BreakerPolicy defines model for BreakerPolicy.
 type BreakerPolicy struct {
 	// ConsecutiveFailures Failed runs in a row that pause a device's backups.
@@ -183,6 +308,55 @@ type BreakerPolicy struct {
 
 	// OpenFor How long to wait before one probe run.
 	OpenFor *string `json:"openFor,omitempty"`
+}
+
+// ConfigDiff defines model for ConfigDiff.
+type ConfigDiff struct {
+	From         ConfigVersion `json:"from"`
+	LinesAdded   int64         `json:"linesAdded"`
+	LinesRemoved int64         `json:"linesRemoved"`
+	To           ConfigVersion `json:"to"`
+
+	// Unified Unified diff with three lines of context; empty when identical.
+	Unified string `json:"unified"`
+}
+
+// ConfigVersion defines model for ConfigVersion.
+type ConfigVersion struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Device    string    `json:"device"`
+
+	// Hash SHA-256 of the configuration.
+	Hash         string  `json:"hash"`
+	Lines        int64   `json:"lines"`
+	LinesAdded   int64   `json:"linesAdded"`
+	LinesRemoved int64   `json:"linesRemoved"`
+	Number       int64   `json:"number"`
+	RunId        *string `json:"runId,omitempty"`
+	Size         int64   `json:"size"`
+	Template     string  `json:"template"`
+}
+
+// ConfigVersionDetail defines model for ConfigVersionDetail.
+type ConfigVersionDetail struct {
+	Config    string    `json:"config"`
+	CreatedAt time.Time `json:"createdAt"`
+	Device    string    `json:"device"`
+
+	// Hash SHA-256 of the configuration.
+	Hash         string  `json:"hash"`
+	Lines        int64   `json:"lines"`
+	LinesAdded   int64   `json:"linesAdded"`
+	LinesRemoved int64   `json:"linesRemoved"`
+	Number       int64   `json:"number"`
+	RunId        *string `json:"runId,omitempty"`
+	Size         int64   `json:"size"`
+	Template     string  `json:"template"`
+}
+
+// ConfigVersionList defines model for ConfigVersionList.
+type ConfigVersionList struct {
+	Items []ConfigVersion `json:"items"`
 }
 
 // Credential defines model for Credential.
@@ -226,6 +400,21 @@ type CredentialStatus struct {
 	UsedBy []string `json:"usedBy"`
 }
 
+// Delivery defines model for Delivery.
+type Delivery struct {
+	Attempts      int           `json:"attempts"`
+	DeliveredAt   *time.Time    `json:"deliveredAt,omitempty"`
+	Id            string        `json:"id"`
+	LastError     *string       `json:"lastError,omitempty"`
+	NextAttemptAt *time.Time    `json:"nextAttemptAt,omitempty"`
+	OutputGroup   string        `json:"outputGroup"`
+	State         DeliveryState `json:"state"`
+	Target        string        `json:"target"`
+}
+
+// DeliveryState defines model for Delivery.State.
+type DeliveryState string
+
 // Device defines model for Device.
 type Device struct {
 	// Kind Example: Device
@@ -262,12 +451,37 @@ type DeviceSpec struct {
 
 // DeviceStatus defines model for DeviceStatus.
 type DeviceStatus struct {
+	// BreakerOpenUntil Set while the circuit breaker is open.
+	BreakerOpenUntil    *time.Time        `json:"breakerOpenUntil,omitempty"`
+	ConsecutiveFailures *int              `json:"consecutiveFailures,omitempty"`
+	LastFailureAt       *time.Time        `json:"lastFailureAt,omitempty"`
+	LastFailureClass    *FailureClassName `json:"lastFailureClass,omitempty"`
+	LastRunId           *string           `json:"lastRunId,omitempty"`
+	LastSuccessAt       *time.Time        `json:"lastSuccessAt,omitempty"`
+	LatestVersion       *int64            `json:"latestVersion,omitempty"`
+	NextRunAt           *time.Time        `json:"nextRunAt,omitempty"`
+
 	// Problems What keeps the device from being ready, and how to fix it.
 	Problems []string `json:"problems"`
 
 	// Ready True when the device has everything it needs to be backed up.
 	Ready bool `json:"ready"`
 }
+
+// FailureClass defines model for FailureClass.
+type FailureClass struct {
+	Advice    string           `json:"advice"`
+	Name      FailureClassName `json:"name"`
+	Retryable bool             `json:"retryable"`
+}
+
+// FailureClassList defines model for FailureClassList.
+type FailureClassList struct {
+	Items []FailureClass `json:"items"`
+}
+
+// FailureClassName defines model for FailureClassName.
+type FailureClassName string
 
 // FieldError defines model for FieldError.
 type FieldError struct {
@@ -372,6 +586,66 @@ type RetryPolicy struct {
 // also run backups and manage devices; admin can also manage
 // credentials, settings and users.
 type Role string
+
+// Run defines model for Run.
+type Run struct {
+	// Advice What to check for this failure class.
+	Advice      *string `json:"advice,omitempty"`
+	Attempt     int     `json:"attempt"`
+	BackupGroup string  `json:"backupGroup"`
+
+	// Changed True when the run created a new version.
+	Changed        *bool   `json:"changed,omitempty"`
+	Collector      *string `json:"collector,omitempty"`
+	CredentialUsed *string `json:"credentialUsed,omitempty"`
+
+	// Deliveries Present on single-run responses for runs that created a version.
+	Deliveries   *[]Delivery       `json:"deliveries,omitempty"`
+	Device       string            `json:"device"`
+	DurationMs   *int64            `json:"durationMs,omitempty"`
+	FailureClass *FailureClassName `json:"failureClass,omitempty"`
+	FinishedAt   *time.Time        `json:"finishedAt,omitempty"`
+	Force        *bool             `json:"force,omitempty"`
+	Id           string            `json:"id"`
+	Message      *string           `json:"message,omitempty"`
+	NodePool     string            `json:"nodePool"`
+
+	// NotBefore Retries wait until this time.
+	NotBefore   *time.Time `json:"notBefore,omitempty"`
+	QueuedAt    time.Time  `json:"queuedAt"`
+	Reason      RunReason  `json:"reason"`
+	RequestedBy *string    `json:"requestedBy,omitempty"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	State       RunState   `json:"state"`
+	Steps       []RunStep  `json:"steps"`
+
+	// VersionNumber The version this run created or confirmed.
+	VersionNumber *int64 `json:"versionNumber,omitempty"`
+}
+
+// RunReason defines model for Run.Reason.
+type RunReason string
+
+// RunList defines model for RunList.
+type RunList struct {
+	Items []Run `json:"items"`
+
+	// Next Pass as before to get the next page; absent on the last page.
+	Next *string `json:"next,omitempty"`
+}
+
+// RunState defines model for RunState.
+type RunState string
+
+// RunStep defines model for RunStep.
+type RunStep struct {
+	Detail     *string `json:"detail,omitempty"`
+	DurationMs int64   `json:"durationMs"`
+
+	// Name Example: connect
+	Name string `json:"name"`
+	Ok   bool   `json:"ok"`
+}
 
 // Schedule Set exactly one of every or dailyAt.
 type Schedule struct {
@@ -547,11 +821,52 @@ type VersionInfo struct {
 	Version string `json:"version"`
 }
 
+// ID defines model for ID.
+type ID = string
+
+// Limit defines model for Limit.
+type Limit = int
+
 // Name defines model for Name.
 type Name = string
 
 // Username defines model for Username.
 type Username = string
+
+// VersionNumber defines model for VersionNumber.
+type VersionNumber = int64
+
+// DiffDeviceVersionsParams defines parameters for DiffDeviceVersions.
+type DiffDeviceVersionsParams struct {
+	// From Version number; negative numbers count back from the latest.
+	From *int64 `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Version number; negative numbers count back from the latest.
+	To *int64 `form:"to,omitempty" json:"to,omitempty"`
+}
+
+// ListDeviceVersionsParams defines parameters for ListDeviceVersions.
+type ListDeviceVersionsParams struct {
+	// Limit Maximum number of items, 1 to 1000.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Before Only versions with a lower number, for paging.
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// ListRunsParams defines parameters for ListRuns.
+type ListRunsParams struct {
+	Device       *string           `form:"device,omitempty" json:"device,omitempty"`
+	BackupGroup  *string           `form:"backupGroup,omitempty" json:"backupGroup,omitempty"`
+	State        *RunState         `form:"state,omitempty" json:"state,omitempty"`
+	FailureClass *FailureClassName `form:"failureClass,omitempty" json:"failureClass,omitempty"`
+
+	// Limit Maximum number of items, 1 to 1000.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Before A run ID from the previous page; returns older runs.
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+}
 
 // CreateAccessProfileJSONRequestBody defines body for CreateAccessProfile for application/json ContentType.
 type CreateAccessProfileJSONRequestBody = AccessProfile
@@ -576,6 +891,9 @@ type CreateDeviceJSONRequestBody = Device
 
 // PutDeviceJSONRequestBody defines body for PutDevice for application/json ContentType.
 type PutDeviceJSONRequestBody = Device
+
+// BackupDeviceJSONRequestBody defines body for BackupDevice for application/json ContentType.
+type BackupDeviceJSONRequestBody = BackupRequest
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -660,6 +978,27 @@ type ServerInterface interface {
 	// PutDevice Create or replace.
 	// (PUT /devices/{name})
 	PutDevice(w http.ResponseWriter, r *http.Request, name Name)
+	// BackupDevice Back up a device now.
+	// (POST /devices/{name}/backup)
+	BackupDevice(w http.ResponseWriter, r *http.Request, name Name)
+	// DiffDeviceVersions Compare two versions of a device.
+	// (GET /devices/{name}/diff)
+	DiffDeviceVersions(w http.ResponseWriter, r *http.Request, name Name, params DiffDeviceVersionsParams)
+	// ForgetDeviceHostKey Forget the trusted SSH host key.
+	// (POST /devices/{name}/forget-host-key)
+	ForgetDeviceHostKey(w http.ResponseWriter, r *http.Request, name Name)
+	// ResetDeviceBreaker Close the device's circuit breaker so scheduled backups resume.
+	// (POST /devices/{name}/reset-breaker)
+	ResetDeviceBreaker(w http.ResponseWriter, r *http.Request, name Name)
+	// ListDeviceVersions List a device's configuration versions, newest first.
+	// (GET /devices/{name}/versions)
+	ListDeviceVersions(w http.ResponseWriter, r *http.Request, name Name, params ListDeviceVersionsParams)
+	// GetDeviceVersion Get one version with its configuration.
+	// (GET /devices/{name}/versions/{number})
+	GetDeviceVersion(w http.ResponseWriter, r *http.Request, name Name, number VersionNumber)
+	// ListFailureClasses List the failure classes with their retry behavior and advice.
+	// (GET /failure-classes)
+	ListFailureClasses(w http.ResponseWriter, r *http.Request)
 	// Login Log in with a username and password.
 	// (POST /login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -681,6 +1020,12 @@ type ServerInterface interface {
 	// PutOutputGroup Create or replace.
 	// (PUT /output-groups/{name})
 	PutOutputGroup(w http.ResponseWriter, r *http.Request, name Name)
+	// ListRuns List backup runs, newest first.
+	// (GET /runs)
+	ListRuns(w http.ResponseWriter, r *http.Request, params ListRunsParams)
+	// GetRun Get a run with its step-by-step trace and deliveries.
+	// (GET /runs/{id})
+	GetRun(w http.ResponseWriter, r *http.Request, id ID)
 	// GetSetupStatus Report whether first-time setup is still required.
 	// (GET /setup)
 	GetSetupStatus(w http.ResponseWriter, r *http.Request)
@@ -1158,6 +1503,243 @@ func (siw *ServerInterfaceWrapper) PutDevice(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// BackupDevice operation middleware
+func (siw *ServerInterfaceWrapper) BackupDevice(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.BackupDevice(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DiffDeviceVersions operation middleware
+func (siw *ServerInterfaceWrapper) DiffDeviceVersions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params DiffDeviceVersionsParams
+
+	// ------------- Optional query parameter "from" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "from", r.URL.Query(), &params.From, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "from"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "from", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "to" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "to", r.URL.Query(), &params.To, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "to"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "to", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DiffDeviceVersions(w, r, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ForgetDeviceHostKey operation middleware
+func (siw *ServerInterfaceWrapper) ForgetDeviceHostKey(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ForgetDeviceHostKey(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResetDeviceBreaker operation middleware
+func (siw *ServerInterfaceWrapper) ResetDeviceBreaker(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResetDeviceBreaker(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListDeviceVersions operation middleware
+func (siw *ServerInterfaceWrapper) ListDeviceVersions(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListDeviceVersionsParams
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "integer", Format: "int64"})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListDeviceVersions(w, r, name, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetDeviceVersion operation middleware
+func (siw *ServerInterfaceWrapper) GetDeviceVersion(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	// ------------- Path parameter "number" -------------
+	var number VersionNumber
+
+	err = runtime.BindStyledParameterWithOptions("simple", "number", r.PathValue("number"), &number, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "integer", Format: "int64", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "number", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetDeviceVersion(w, r, name, number)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListFailureClasses operation middleware
+func (siw *ServerInterfaceWrapper) ListFailureClasses(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListFailureClasses(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // Login operation middleware
 func (siw *ServerInterfaceWrapper) Login(w http.ResponseWriter, r *http.Request) {
 
@@ -1283,6 +1865,130 @@ func (siw *ServerInterfaceWrapper) PutOutputGroup(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutOutputGroup(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListRuns operation middleware
+func (siw *ServerInterfaceWrapper) ListRuns(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListRunsParams
+
+	// ------------- Optional query parameter "device" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "device", r.URL.Query(), &params.Device, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "device"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "device", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "backupGroup" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "backupGroup", r.URL.Query(), &params.BackupGroup, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "backupGroup"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "backupGroup", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "state" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "state", r.URL.Query(), &params.State, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "state"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "state", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "failureClass" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "failureClass", r.URL.Query(), &params.FailureClass, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "failureClass"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "failureClass", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "limit" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "limit", r.URL.Query(), &params.Limit, runtime.BindQueryParameterOptions{Type: "integer", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "limit"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "limit", Err: err})
+		}
+		return
+	}
+
+	// ------------- Optional query parameter "before" -------------
+
+	err = runtime.BindQueryParameterWithOptions("form", true, false, "before", r.URL.Query(), &params.Before, runtime.BindQueryParameterOptions{Type: "string", Format: ""})
+	if err != nil {
+		var requiredError *runtime.RequiredParameterError
+		if errors.As(err, &requiredError) {
+			siw.ErrorHandlerFunc(w, r, &RequiredParamError{ParamName: "before"})
+		} else {
+			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "before", Err: err})
+		}
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListRuns(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetRun operation middleware
+func (siw *ServerInterfaceWrapper) GetRun(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetRun(w, r, id)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1709,6 +2415,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/devices/{name}", wrapper.PutDevice)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/templates", wrapper.ListTemplates)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/templates/{name}", wrapper.GetTemplate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/{name}/backup", wrapper.BackupDevice)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/{name}/reset-breaker", wrapper.ResetDeviceBreaker)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/{name}/forget-host-key", wrapper.ForgetDeviceHostKey)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices/{name}/versions", wrapper.ListDeviceVersions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices/{name}/versions/{number}", wrapper.GetDeviceVersion)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices/{name}/diff", wrapper.DiffDeviceVersions)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs", wrapper.ListRuns)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{id}", wrapper.GetRun)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/failure-classes", wrapper.ListFailureClasses)
 
 	return m
 }
@@ -2527,6 +3242,284 @@ func (response PutDevicedefaultApplicationProblemPlusJSONResponse) VisitPutDevic
 	return err
 }
 
+type BackupDeviceRequestObject struct {
+	Name Name `json:"name"`
+	Body *BackupDeviceJSONRequestBody
+}
+
+type BackupDeviceResponseObject interface {
+	VisitBackupDeviceResponse(w http.ResponseWriter) error
+}
+
+type BackupDevice200JSONResponse Run
+
+func (response BackupDevice200JSONResponse) VisitBackupDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BackupDevice202JSONResponse Run
+
+func (response BackupDevice202JSONResponse) VisitBackupDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(202)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type BackupDevicedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response BackupDevicedefaultApplicationProblemPlusJSONResponse) VisitBackupDeviceResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiffDeviceVersionsRequestObject struct {
+	Name   Name `json:"name"`
+	Params DiffDeviceVersionsParams
+}
+
+type DiffDeviceVersionsResponseObject interface {
+	VisitDiffDeviceVersionsResponse(w http.ResponseWriter) error
+}
+
+type DiffDeviceVersions200JSONResponse ConfigDiff
+
+func (response DiffDeviceVersions200JSONResponse) VisitDiffDeviceVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DiffDeviceVersionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DiffDeviceVersionsdefaultApplicationProblemPlusJSONResponse) VisitDiffDeviceVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ForgetDeviceHostKeyRequestObject struct {
+	Name Name `json:"name"`
+}
+
+type ForgetDeviceHostKeyResponseObject interface {
+	VisitForgetDeviceHostKeyResponse(w http.ResponseWriter) error
+}
+
+type ForgetDeviceHostKey204Response struct {
+}
+
+func (response ForgetDeviceHostKey204Response) VisitForgetDeviceHostKeyResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ForgetDeviceHostKeydefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ForgetDeviceHostKeydefaultApplicationProblemPlusJSONResponse) VisitForgetDeviceHostKeyResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ResetDeviceBreakerRequestObject struct {
+	Name Name `json:"name"`
+}
+
+type ResetDeviceBreakerResponseObject interface {
+	VisitResetDeviceBreakerResponse(w http.ResponseWriter) error
+}
+
+type ResetDeviceBreaker204Response struct {
+}
+
+func (response ResetDeviceBreaker204Response) VisitResetDeviceBreakerResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type ResetDeviceBreakerdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ResetDeviceBreakerdefaultApplicationProblemPlusJSONResponse) VisitResetDeviceBreakerResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeviceVersionsRequestObject struct {
+	Name   Name `json:"name"`
+	Params ListDeviceVersionsParams
+}
+
+type ListDeviceVersionsResponseObject interface {
+	VisitListDeviceVersionsResponse(w http.ResponseWriter) error
+}
+
+type ListDeviceVersions200JSONResponse ConfigVersionList
+
+func (response ListDeviceVersions200JSONResponse) VisitListDeviceVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListDeviceVersionsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListDeviceVersionsdefaultApplicationProblemPlusJSONResponse) VisitListDeviceVersionsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDeviceVersionRequestObject struct {
+	Name   Name          `json:"name"`
+	Number VersionNumber `json:"number"`
+}
+
+type GetDeviceVersionResponseObject interface {
+	VisitGetDeviceVersionResponse(w http.ResponseWriter) error
+}
+
+type GetDeviceVersion200JSONResponse ConfigVersionDetail
+
+func (response GetDeviceVersion200JSONResponse) VisitGetDeviceVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetDeviceVersiondefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetDeviceVersiondefaultApplicationProblemPlusJSONResponse) VisitGetDeviceVersionResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFailureClassesRequestObject struct {
+}
+
+type ListFailureClassesResponseObject interface {
+	VisitListFailureClassesResponse(w http.ResponseWriter) error
+}
+
+type ListFailureClasses200JSONResponse FailureClassList
+
+func (response ListFailureClasses200JSONResponse) VisitListFailureClassesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListFailureClassesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListFailureClassesdefaultApplicationProblemPlusJSONResponse) VisitListFailureClassesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type LoginRequestObject struct {
 	Body *LoginJSONRequestBody
 }
@@ -2820,6 +3813,84 @@ type PutOutputGroupdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PutOutputGroupdefaultApplicationProblemPlusJSONResponse) VisitPutOutputGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRunsRequestObject struct {
+	Params ListRunsParams
+}
+
+type ListRunsResponseObject interface {
+	VisitListRunsResponse(w http.ResponseWriter) error
+}
+
+type ListRuns200JSONResponse RunList
+
+func (response ListRuns200JSONResponse) VisitListRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListRunsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListRunsdefaultApplicationProblemPlusJSONResponse) VisitListRunsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRunRequestObject struct {
+	Id ID `json:"id"`
+}
+
+type GetRunResponseObject interface {
+	VisitGetRunResponse(w http.ResponseWriter) error
+}
+
+type GetRun200JSONResponse Run
+
+func (response GetRun200JSONResponse) VisitGetRunResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetRundefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetRundefaultApplicationProblemPlusJSONResponse) VisitGetRunResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3438,6 +4509,27 @@ type StrictServerInterface interface {
 	// PutDevice Create or replace.
 	// (PUT /devices/{name})
 	PutDevice(ctx context.Context, request PutDeviceRequestObject) (PutDeviceResponseObject, error)
+	// BackupDevice Back up a device now.
+	// (POST /devices/{name}/backup)
+	BackupDevice(ctx context.Context, request BackupDeviceRequestObject) (BackupDeviceResponseObject, error)
+	// DiffDeviceVersions Compare two versions of a device.
+	// (GET /devices/{name}/diff)
+	DiffDeviceVersions(ctx context.Context, request DiffDeviceVersionsRequestObject) (DiffDeviceVersionsResponseObject, error)
+	// ForgetDeviceHostKey Forget the trusted SSH host key.
+	// (POST /devices/{name}/forget-host-key)
+	ForgetDeviceHostKey(ctx context.Context, request ForgetDeviceHostKeyRequestObject) (ForgetDeviceHostKeyResponseObject, error)
+	// ResetDeviceBreaker Close the device's circuit breaker so scheduled backups resume.
+	// (POST /devices/{name}/reset-breaker)
+	ResetDeviceBreaker(ctx context.Context, request ResetDeviceBreakerRequestObject) (ResetDeviceBreakerResponseObject, error)
+	// ListDeviceVersions List a device's configuration versions, newest first.
+	// (GET /devices/{name}/versions)
+	ListDeviceVersions(ctx context.Context, request ListDeviceVersionsRequestObject) (ListDeviceVersionsResponseObject, error)
+	// GetDeviceVersion Get one version with its configuration.
+	// (GET /devices/{name}/versions/{number})
+	GetDeviceVersion(ctx context.Context, request GetDeviceVersionRequestObject) (GetDeviceVersionResponseObject, error)
+	// ListFailureClasses List the failure classes with their retry behavior and advice.
+	// (GET /failure-classes)
+	ListFailureClasses(ctx context.Context, request ListFailureClassesRequestObject) (ListFailureClassesResponseObject, error)
 	// Login Log in with a username and password.
 	// (POST /login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
@@ -3459,6 +4551,12 @@ type StrictServerInterface interface {
 	// PutOutputGroup Create or replace.
 	// (PUT /output-groups/{name})
 	PutOutputGroup(ctx context.Context, request PutOutputGroupRequestObject) (PutOutputGroupResponseObject, error)
+	// ListRuns List backup runs, newest first.
+	// (GET /runs)
+	ListRuns(ctx context.Context, request ListRunsRequestObject) (ListRunsResponseObject, error)
+	// GetRun Get a run with its step-by-step trace and deliveries.
+	// (GET /runs/{id})
+	GetRun(ctx context.Context, request GetRunRequestObject) (GetRunResponseObject, error)
 	// GetSetupStatus Report whether first-time setup is still required.
 	// (GET /setup)
 	GetSetupStatus(ctx context.Context, request GetSetupStatusRequestObject) (GetSetupStatusResponseObject, error)
@@ -4105,6 +5203,199 @@ func (sh *strictHandler) PutDevice(w http.ResponseWriter, r *http.Request, name 
 	}
 }
 
+// BackupDevice operation middleware
+func (sh *strictHandler) BackupDevice(w http.ResponseWriter, r *http.Request, name Name) {
+	var request BackupDeviceRequestObject
+
+	request.Name = name
+
+	var body BackupDeviceJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		if !errors.Is(err, io.EOF) {
+			sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+			return
+		}
+	} else {
+		request.Body = &body
+	}
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.BackupDevice(ctx, request.(BackupDeviceRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "BackupDevice")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(BackupDeviceResponseObject); ok {
+		if err := validResponse.VisitBackupDeviceResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DiffDeviceVersions operation middleware
+func (sh *strictHandler) DiffDeviceVersions(w http.ResponseWriter, r *http.Request, name Name, params DiffDeviceVersionsParams) {
+	var request DiffDeviceVersionsRequestObject
+
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DiffDeviceVersions(ctx, request.(DiffDeviceVersionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DiffDeviceVersions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DiffDeviceVersionsResponseObject); ok {
+		if err := validResponse.VisitDiffDeviceVersionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ForgetDeviceHostKey operation middleware
+func (sh *strictHandler) ForgetDeviceHostKey(w http.ResponseWriter, r *http.Request, name Name) {
+	var request ForgetDeviceHostKeyRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ForgetDeviceHostKey(ctx, request.(ForgetDeviceHostKeyRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ForgetDeviceHostKey")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ForgetDeviceHostKeyResponseObject); ok {
+		if err := validResponse.VisitForgetDeviceHostKeyResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ResetDeviceBreaker operation middleware
+func (sh *strictHandler) ResetDeviceBreaker(w http.ResponseWriter, r *http.Request, name Name) {
+	var request ResetDeviceBreakerRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ResetDeviceBreaker(ctx, request.(ResetDeviceBreakerRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ResetDeviceBreaker")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ResetDeviceBreakerResponseObject); ok {
+		if err := validResponse.VisitResetDeviceBreakerResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListDeviceVersions operation middleware
+func (sh *strictHandler) ListDeviceVersions(w http.ResponseWriter, r *http.Request, name Name, params ListDeviceVersionsParams) {
+	var request ListDeviceVersionsRequestObject
+
+	request.Name = name
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListDeviceVersions(ctx, request.(ListDeviceVersionsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListDeviceVersions")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListDeviceVersionsResponseObject); ok {
+		if err := validResponse.VisitListDeviceVersionsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetDeviceVersion operation middleware
+func (sh *strictHandler) GetDeviceVersion(w http.ResponseWriter, r *http.Request, name Name, number VersionNumber) {
+	var request GetDeviceVersionRequestObject
+
+	request.Name = name
+	request.Number = number
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetDeviceVersion(ctx, request.(GetDeviceVersionRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetDeviceVersion")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetDeviceVersionResponseObject); ok {
+		if err := validResponse.VisitGetDeviceVersionResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListFailureClasses operation middleware
+func (sh *strictHandler) ListFailureClasses(w http.ResponseWriter, r *http.Request) {
+	var request ListFailureClassesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListFailureClasses(ctx, request.(ListFailureClassesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListFailureClasses")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListFailureClassesResponseObject); ok {
+		if err := validResponse.VisitListFailureClassesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // Login operation middleware
 func (sh *strictHandler) Login(w http.ResponseWriter, r *http.Request) {
 	var request LoginRequestObject
@@ -4293,6 +5584,58 @@ func (sh *strictHandler) PutOutputGroup(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutOutputGroupResponseObject); ok {
 		if err := validResponse.VisitPutOutputGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListRuns operation middleware
+func (sh *strictHandler) ListRuns(w http.ResponseWriter, r *http.Request, params ListRunsParams) {
+	var request ListRunsRequestObject
+
+	request.Params = params
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListRuns(ctx, request.(ListRunsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListRuns")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListRunsResponseObject); ok {
+		if err := validResponse.VisitListRunsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetRun operation middleware
+func (sh *strictHandler) GetRun(w http.ResponseWriter, r *http.Request, id ID) {
+	var request GetRunRequestObject
+
+	request.Id = id
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetRun(ctx, request.(GetRunRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetRun")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetRunResponseObject); ok {
+		if err := validResponse.VisitGetRunResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

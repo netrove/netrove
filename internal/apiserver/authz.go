@@ -43,6 +43,16 @@ var operationAccess = map[string]access{
 	"PutDevice":    {role: auth.Operator},
 	"DeleteDevice": {role: auth.Operator},
 
+	"BackupDevice":        {role: auth.Operator},
+	"ResetDeviceBreaker":  {role: auth.Operator},
+	"ForgetDeviceHostKey": {role: auth.Admin}, // weakens host verification once
+	"ListDeviceVersions":  {role: auth.Viewer},
+	"GetDeviceVersion":    {role: auth.Viewer},
+	"DiffDeviceVersions":  {role: auth.Viewer},
+	"ListRuns":            {role: auth.Viewer},
+	"GetRun":              {role: auth.Viewer},
+	"ListFailureClasses":  {role: auth.Viewer},
+
 	// Credentials, connection settings, schedules and outputs are admin
 	// territory; everyone may read the non-secret settings.
 	"ListCredentials":  {role: auth.Operator},

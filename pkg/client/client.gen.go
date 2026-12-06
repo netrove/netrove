@@ -30,6 +30,75 @@ func (e AccessProfileSpecProtocol) Valid() bool {
 	}
 }
 
+// Defines values for DeliveryState.
+const (
+	DeliveryStateDelivered  DeliveryState = "delivered"
+	DeliveryStateFailed     DeliveryState = "failed"
+	DeliveryStatePending    DeliveryState = "pending"
+	DeliveryStateSuperseded DeliveryState = "superseded"
+)
+
+// Valid indicates whether the value is a known member of the DeliveryState enum.
+func (e DeliveryState) Valid() bool {
+	switch e {
+	case DeliveryStateDelivered:
+		return true
+	case DeliveryStateFailed:
+		return true
+	case DeliveryStatePending:
+		return true
+	case DeliveryStateSuperseded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for FailureClassName.
+const (
+	AUTHFAILED      FailureClassName = "AUTH_FAILED"
+	AUTHZDENIED     FailureClassName = "AUTHZ_DENIED"
+	CIRCUITOPEN     FailureClassName = "CIRCUIT_OPEN"
+	COMMANDREJECTED FailureClassName = "COMMAND_REJECTED"
+	CONNECTTIMEOUT  FailureClassName = "CONNECT_TIMEOUT"
+	INTERNAL        FailureClassName = "INTERNAL"
+	OUTPUTINVALID   FailureClassName = "OUTPUT_INVALID"
+	OUTPUTWRITE     FailureClassName = "OUTPUT_WRITE"
+	PROMPTTIMEOUT   FailureClassName = "PROMPT_TIMEOUT"
+	SSHNEGOTIATION  FailureClassName = "SSH_NEGOTIATION"
+	UNREACHABLE     FailureClassName = "UNREACHABLE"
+)
+
+// Valid indicates whether the value is a known member of the FailureClassName enum.
+func (e FailureClassName) Valid() bool {
+	switch e {
+	case AUTHFAILED:
+		return true
+	case AUTHZDENIED:
+		return true
+	case CIRCUITOPEN:
+		return true
+	case COMMANDREJECTED:
+		return true
+	case CONNECTTIMEOUT:
+		return true
+	case INTERNAL:
+		return true
+	case OUTPUTINVALID:
+		return true
+	case OUTPUTWRITE:
+		return true
+	case PROMPTTIMEOUT:
+		return true
+	case SSHNEGOTIATION:
+		return true
+	case UNREACHABLE:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GitTargetLayout.
 const (
 	Flat             GitTargetLayout = "flat"
@@ -66,6 +135,54 @@ func (e Role) Valid() bool {
 	case Operator:
 		return true
 	case Viewer:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunReason.
+const (
+	RunReasonManual   RunReason = "manual"
+	RunReasonRetry    RunReason = "retry"
+	RunReasonSchedule RunReason = "schedule"
+)
+
+// Valid indicates whether the value is a known member of the RunReason enum.
+func (e RunReason) Valid() bool {
+	switch e {
+	case RunReasonManual:
+		return true
+	case RunReasonRetry:
+		return true
+	case RunReasonSchedule:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for RunState.
+const (
+	RunStateFailed    RunState = "failed"
+	RunStateQueued    RunState = "queued"
+	RunStateRunning   RunState = "running"
+	RunStateSkipped   RunState = "skipped"
+	RunStateSucceeded RunState = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the RunState enum.
+func (e RunState) Valid() bool {
+	switch e {
+	case RunStateFailed:
+		return true
+	case RunStateQueued:
+		return true
+	case RunStateRunning:
+		return true
+	case RunStateSkipped:
+		return true
+	case RunStateSucceeded:
 		return true
 	default:
 		return false
@@ -176,6 +293,12 @@ type BackupGroupSpec struct {
 	Schedule *Schedule `json:"schedule,omitempty"`
 }
 
+// BackupRequest defines model for BackupRequest.
+type BackupRequest struct {
+	// Force Store the configuration even if it shrank so much that it looks truncated.
+	Force *bool `json:"force,omitempty"`
+}
+
 // BreakerPolicy defines model for BreakerPolicy.
 type BreakerPolicy struct {
 	// ConsecutiveFailures Failed runs in a row that pause a device's backups.
@@ -183,6 +306,55 @@ type BreakerPolicy struct {
 
 	// OpenFor How long to wait before one probe run.
 	OpenFor *string `json:"openFor,omitempty"`
+}
+
+// ConfigDiff defines model for ConfigDiff.
+type ConfigDiff struct {
+	From         ConfigVersion `json:"from"`
+	LinesAdded   int64         `json:"linesAdded"`
+	LinesRemoved int64         `json:"linesRemoved"`
+	To           ConfigVersion `json:"to"`
+
+	// Unified Unified diff with three lines of context; empty when identical.
+	Unified string `json:"unified"`
+}
+
+// ConfigVersion defines model for ConfigVersion.
+type ConfigVersion struct {
+	CreatedAt time.Time `json:"createdAt"`
+	Device    string    `json:"device"`
+
+	// Hash SHA-256 of the configuration.
+	Hash         string  `json:"hash"`
+	Lines        int64   `json:"lines"`
+	LinesAdded   int64   `json:"linesAdded"`
+	LinesRemoved int64   `json:"linesRemoved"`
+	Number       int64   `json:"number"`
+	RunId        *string `json:"runId,omitempty"`
+	Size         int64   `json:"size"`
+	Template     string  `json:"template"`
+}
+
+// ConfigVersionDetail defines model for ConfigVersionDetail.
+type ConfigVersionDetail struct {
+	Config    string    `json:"config"`
+	CreatedAt time.Time `json:"createdAt"`
+	Device    string    `json:"device"`
+
+	// Hash SHA-256 of the configuration.
+	Hash         string  `json:"hash"`
+	Lines        int64   `json:"lines"`
+	LinesAdded   int64   `json:"linesAdded"`
+	LinesRemoved int64   `json:"linesRemoved"`
+	Number       int64   `json:"number"`
+	RunId        *string `json:"runId,omitempty"`
+	Size         int64   `json:"size"`
+	Template     string  `json:"template"`
+}
+
+// ConfigVersionList defines model for ConfigVersionList.
+type ConfigVersionList struct {
+	Items []ConfigVersion `json:"items"`
 }
 
 // Credential defines model for Credential.
@@ -226,6 +398,21 @@ type CredentialStatus struct {
 	UsedBy []string `json:"usedBy"`
 }
 
+// Delivery defines model for Delivery.
+type Delivery struct {
+	Attempts      int           `json:"attempts"`
+	DeliveredAt   *time.Time    `json:"deliveredAt,omitempty"`
+	Id            string        `json:"id"`
+	LastError     *string       `json:"lastError,omitempty"`
+	NextAttemptAt *time.Time    `json:"nextAttemptAt,omitempty"`
+	OutputGroup   string        `json:"outputGroup"`
+	State         DeliveryState `json:"state"`
+	Target        string        `json:"target"`
+}
+
+// DeliveryState defines model for Delivery.State.
+type DeliveryState string
+
 // Device defines model for Device.
 type Device struct {
 	// Kind Example: Device
@@ -262,12 +449,37 @@ type DeviceSpec struct {
 
 // DeviceStatus defines model for DeviceStatus.
 type DeviceStatus struct {
+	// BreakerOpenUntil Set while the circuit breaker is open.
+	BreakerOpenUntil    *time.Time        `json:"breakerOpenUntil,omitempty"`
+	ConsecutiveFailures *int              `json:"consecutiveFailures,omitempty"`
+	LastFailureAt       *time.Time        `json:"lastFailureAt,omitempty"`
+	LastFailureClass    *FailureClassName `json:"lastFailureClass,omitempty"`
+	LastRunId           *string           `json:"lastRunId,omitempty"`
+	LastSuccessAt       *time.Time        `json:"lastSuccessAt,omitempty"`
+	LatestVersion       *int64            `json:"latestVersion,omitempty"`
+	NextRunAt           *time.Time        `json:"nextRunAt,omitempty"`
+
 	// Problems What keeps the device from being ready, and how to fix it.
 	Problems []string `json:"problems"`
 
 	// Ready True when the device has everything it needs to be backed up.
 	Ready bool `json:"ready"`
 }
+
+// FailureClass defines model for FailureClass.
+type FailureClass struct {
+	Advice    string           `json:"advice"`
+	Name      FailureClassName `json:"name"`
+	Retryable bool             `json:"retryable"`
+}
+
+// FailureClassList defines model for FailureClassList.
+type FailureClassList struct {
+	Items []FailureClass `json:"items"`
+}
+
+// FailureClassName defines model for FailureClassName.
+type FailureClassName string
 
 // FieldError defines model for FieldError.
 type FieldError struct {
@@ -372,6 +584,66 @@ type RetryPolicy struct {
 // also run backups and manage devices; admin can also manage
 // credentials, settings and users.
 type Role string
+
+// Run defines model for Run.
+type Run struct {
+	// Advice What to check for this failure class.
+	Advice      *string `json:"advice,omitempty"`
+	Attempt     int     `json:"attempt"`
+	BackupGroup string  `json:"backupGroup"`
+
+	// Changed True when the run created a new version.
+	Changed        *bool   `json:"changed,omitempty"`
+	Collector      *string `json:"collector,omitempty"`
+	CredentialUsed *string `json:"credentialUsed,omitempty"`
+
+	// Deliveries Present on single-run responses for runs that created a version.
+	Deliveries   *[]Delivery       `json:"deliveries,omitempty"`
+	Device       string            `json:"device"`
+	DurationMs   *int64            `json:"durationMs,omitempty"`
+	FailureClass *FailureClassName `json:"failureClass,omitempty"`
+	FinishedAt   *time.Time        `json:"finishedAt,omitempty"`
+	Force        *bool             `json:"force,omitempty"`
+	Id           string            `json:"id"`
+	Message      *string           `json:"message,omitempty"`
+	NodePool     string            `json:"nodePool"`
+
+	// NotBefore Retries wait until this time.
+	NotBefore   *time.Time `json:"notBefore,omitempty"`
+	QueuedAt    time.Time  `json:"queuedAt"`
+	Reason      RunReason  `json:"reason"`
+	RequestedBy *string    `json:"requestedBy,omitempty"`
+	StartedAt   *time.Time `json:"startedAt,omitempty"`
+	State       RunState   `json:"state"`
+	Steps       []RunStep  `json:"steps"`
+
+	// VersionNumber The version this run created or confirmed.
+	VersionNumber *int64 `json:"versionNumber,omitempty"`
+}
+
+// RunReason defines model for Run.Reason.
+type RunReason string
+
+// RunList defines model for RunList.
+type RunList struct {
+	Items []Run `json:"items"`
+
+	// Next Pass as before to get the next page; absent on the last page.
+	Next *string `json:"next,omitempty"`
+}
+
+// RunState defines model for RunState.
+type RunState string
+
+// RunStep defines model for RunStep.
+type RunStep struct {
+	Detail     *string `json:"detail,omitempty"`
+	DurationMs int64   `json:"durationMs"`
+
+	// Name Example: connect
+	Name string `json:"name"`
+	Ok   bool   `json:"ok"`
+}
 
 // Schedule Set exactly one of every or dailyAt.
 type Schedule struct {
@@ -547,11 +819,52 @@ type VersionInfo struct {
 	Version string `json:"version"`
 }
 
+// ID defines model for ID.
+type ID = string
+
+// Limit defines model for Limit.
+type Limit = int
+
 // Name defines model for Name.
 type Name = string
 
 // Username defines model for Username.
 type Username = string
+
+// VersionNumber defines model for VersionNumber.
+type VersionNumber = int64
+
+// DiffDeviceVersionsParams defines parameters for DiffDeviceVersions.
+type DiffDeviceVersionsParams struct {
+	// From Version number; negative numbers count back from the latest.
+	From *int64 `form:"from,omitempty" json:"from,omitempty"`
+
+	// To Version number; negative numbers count back from the latest.
+	To *int64 `form:"to,omitempty" json:"to,omitempty"`
+}
+
+// ListDeviceVersionsParams defines parameters for ListDeviceVersions.
+type ListDeviceVersionsParams struct {
+	// Limit Maximum number of items, 1 to 1000.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Before Only versions with a lower number, for paging.
+	Before *int64 `form:"before,omitempty" json:"before,omitempty"`
+}
+
+// ListRunsParams defines parameters for ListRuns.
+type ListRunsParams struct {
+	Device       *string           `form:"device,omitempty" json:"device,omitempty"`
+	BackupGroup  *string           `form:"backupGroup,omitempty" json:"backupGroup,omitempty"`
+	State        *RunState         `form:"state,omitempty" json:"state,omitempty"`
+	FailureClass *FailureClassName `form:"failureClass,omitempty" json:"failureClass,omitempty"`
+
+	// Limit Maximum number of items, 1 to 1000.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Before A run ID from the previous page; returns older runs.
+	Before *string `form:"before,omitempty" json:"before,omitempty"`
+}
 
 // CreateAccessProfileJSONRequestBody defines body for CreateAccessProfile for application/json ContentType.
 type CreateAccessProfileJSONRequestBody = AccessProfile
@@ -576,6 +889,9 @@ type CreateDeviceJSONRequestBody = Device
 
 // PutDeviceJSONRequestBody defines body for PutDevice for application/json ContentType.
 type PutDeviceJSONRequestBody = Device
+
+// BackupDeviceJSONRequestBody defines body for BackupDevice for application/json ContentType.
+type BackupDeviceJSONRequestBody = BackupRequest
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -876,6 +1192,63 @@ type ClientInterface interface {
 	// Corresponds with PUT /devices/{name} (the `PutDevice` operationId).
 	PutDevice(ctx context.Context, name Name, body PutDeviceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// BackupDeviceWithBody Back up a device now.
+	//
+	// Queues a backup ahead of scheduled work, even if the device's circuit
+	// breaker is open. When the device already has a queued or running
+	// backup, that run is returned with 200 instead of queuing another.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /devices/{name}/backup (the `BackupDevice` operationId).
+	BackupDeviceWithBody(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// BackupDevice Back up a device now.
+	//
+	// Queues a backup ahead of scheduled work, even if the device's circuit
+	// breaker is open. When the device already has a queued or running
+	// backup, that run is returned with 200 instead of queuing another.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /devices/{name}/backup (the `BackupDevice` operationId).
+	BackupDevice(ctx context.Context, name Name, body BackupDeviceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DiffDeviceVersions Compare two versions of a device.
+	//
+	// Defaults compare the previous version with the latest.
+	//
+	// Corresponds with GET /devices/{name}/diff (the `DiffDeviceVersions` operationId).
+	DiffDeviceVersions(ctx context.Context, name Name, params *DiffDeviceVersionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ForgetDeviceHostKey Forget the trusted SSH host key.
+	//
+	// The next backup trusts whatever key the device presents. Use it after
+	// replacing the device or regenerating its keys.
+	//
+	// Corresponds with POST /devices/{name}/forget-host-key (the `ForgetDeviceHostKey` operationId).
+	ForgetDeviceHostKey(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ResetDeviceBreaker Close the device's circuit breaker so scheduled backups resume.
+	//
+	// Corresponds with POST /devices/{name}/reset-breaker (the `ResetDeviceBreaker` operationId).
+	ResetDeviceBreaker(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListDeviceVersions List a device's configuration versions, newest first.
+	//
+	// Corresponds with GET /devices/{name}/versions (the `ListDeviceVersions` operationId).
+	ListDeviceVersions(ctx context.Context, name Name, params *ListDeviceVersionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetDeviceVersion Get one version with its configuration.
+	//
+	// Corresponds with GET /devices/{name}/versions/{number} (the `GetDeviceVersion` operationId).
+	GetDeviceVersion(ctx context.Context, name Name, number VersionNumber, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListFailureClasses List the failure classes with their retry behavior and advice.
+	//
+	// Corresponds with GET /failure-classes (the `ListFailureClasses` operationId).
+	ListFailureClasses(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// LoginWithBody Log in with a username and password.
 	//
 	// Returns a session token valid for 12 hours and also sets it as an
@@ -951,6 +1324,16 @@ type ClientInterface interface {
 	//
 	// Corresponds with PUT /output-groups/{name} (the `PutOutputGroup` operationId).
 	PutOutputGroup(ctx context.Context, name Name, body PutOutputGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListRuns List backup runs, newest first.
+	//
+	// Corresponds with GET /runs (the `ListRuns` operationId).
+	ListRuns(ctx context.Context, params *ListRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetRun Get a run with its step-by-step trace and deliveries.
+	//
+	// Corresponds with GET /runs/{id} (the `GetRun` operationId).
+	GetRun(ctx context.Context, id ID, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSetupStatus Report whether first-time setup is still required.
 	//
@@ -1553,6 +1936,143 @@ func (c *Client) PutDevice(ctx context.Context, name Name, body PutDeviceJSONReq
 	return c.Client.Do(req)
 }
 
+// BackupDeviceWithBody Back up a device now.
+//
+// Queues a backup ahead of scheduled work, even if the device's circuit
+// breaker is open. When the device already has a queued or running
+// backup, that run is returned with 200 instead of queuing another.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /devices/{name}/backup (the `BackupDevice` operationId).
+func (c *Client) BackupDeviceWithBody(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBackupDeviceRequestWithBody(c.Server, name, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// BackupDevice Back up a device now.
+//
+// Queues a backup ahead of scheduled work, even if the device's circuit
+// breaker is open. When the device already has a queued or running
+// backup, that run is returned with 200 instead of queuing another.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /devices/{name}/backup (the `BackupDevice` operationId).
+func (c *Client) BackupDevice(ctx context.Context, name Name, body BackupDeviceJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewBackupDeviceRequest(c.Server, name, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DiffDeviceVersions Compare two versions of a device.
+//
+// Defaults compare the previous version with the latest.
+//
+// Corresponds with GET /devices/{name}/diff (the `DiffDeviceVersions` operationId).
+func (c *Client) DiffDeviceVersions(ctx context.Context, name Name, params *DiffDeviceVersionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDiffDeviceVersionsRequest(c.Server, name, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ForgetDeviceHostKey Forget the trusted SSH host key.
+//
+// The next backup trusts whatever key the device presents. Use it after
+// replacing the device or regenerating its keys.
+//
+// Corresponds with POST /devices/{name}/forget-host-key (the `ForgetDeviceHostKey` operationId).
+func (c *Client) ForgetDeviceHostKey(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewForgetDeviceHostKeyRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ResetDeviceBreaker Close the device's circuit breaker so scheduled backups resume.
+//
+// Corresponds with POST /devices/{name}/reset-breaker (the `ResetDeviceBreaker` operationId).
+func (c *Client) ResetDeviceBreaker(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewResetDeviceBreakerRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListDeviceVersions List a device's configuration versions, newest first.
+//
+// Corresponds with GET /devices/{name}/versions (the `ListDeviceVersions` operationId).
+func (c *Client) ListDeviceVersions(ctx context.Context, name Name, params *ListDeviceVersionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListDeviceVersionsRequest(c.Server, name, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetDeviceVersion Get one version with its configuration.
+//
+// Corresponds with GET /devices/{name}/versions/{number} (the `GetDeviceVersion` operationId).
+func (c *Client) GetDeviceVersion(ctx context.Context, name Name, number VersionNumber, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetDeviceVersionRequest(c.Server, name, number)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListFailureClasses List the failure classes with their retry behavior and advice.
+//
+// Corresponds with GET /failure-classes (the `ListFailureClasses` operationId).
+func (c *Client) ListFailureClasses(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListFailureClassesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // LoginWithBody Log in with a username and password.
 //
 // Returns a session token valid for 12 hours and also sets it as an
@@ -1719,6 +2239,36 @@ func (c *Client) PutOutputGroupWithBody(ctx context.Context, name Name, contentT
 // Corresponds with PUT /output-groups/{name} (the `PutOutputGroup` operationId).
 func (c *Client) PutOutputGroup(ctx context.Context, name Name, body PutOutputGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewPutOutputGroupRequest(c.Server, name, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListRuns List backup runs, newest first.
+//
+// Corresponds with GET /runs (the `ListRuns` operationId).
+func (c *Client) ListRuns(ctx context.Context, params *ListRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListRunsRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetRun Get a run with its step-by-step trace and deliveries.
+//
+// Corresponds with GET /runs/{id} (the `GetRun` operationId).
+func (c *Client) GetRun(ctx context.Context, id ID, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetRunRequest(c.Server, id)
 	if err != nil {
 		return nil, err
 	}
@@ -2753,6 +3303,335 @@ func NewPutDeviceRequestWithBody(server string, name Name, contentType string, b
 	return req, nil
 }
 
+// NewBackupDeviceRequest calls the generic BackupDevice builder with application/json body
+func NewBackupDeviceRequest(server string, name Name, body BackupDeviceJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewBackupDeviceRequestWithBody(server, name, "application/json", bodyReader)
+}
+
+// NewBackupDeviceRequestWithBody constructs an http.Request for the BackupDevice method, with any body, and a specified content type
+func NewBackupDeviceRequestWithBody(server string, name Name, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/devices/" + pathParam0 + "/backup"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDiffDeviceVersionsRequest constructs an http.Request for the DiffDeviceVersions method
+func NewDiffDeviceVersionsRequest(server string, name Name, params *DiffDeviceVersionsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/devices/" + pathParam0 + "/diff"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.From != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "from", *params.From, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.To != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "to", *params.To, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewForgetDeviceHostKeyRequest constructs an http.Request for the ForgetDeviceHostKey method
+func NewForgetDeviceHostKeyRequest(server string, name Name) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/devices/" + pathParam0 + "/forget-host-key"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewResetDeviceBreakerRequest constructs an http.Request for the ResetDeviceBreaker method
+func NewResetDeviceBreakerRequest(server string, name Name) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/devices/" + pathParam0 + "/reset-breaker"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListDeviceVersionsRequest constructs an http.Request for the ListDeviceVersions method
+func NewListDeviceVersionsRequest(server string, name Name, params *ListDeviceVersionsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/devices/" + pathParam0 + "/versions"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: "int64"}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetDeviceVersionRequest constructs an http.Request for the GetDeviceVersion method
+func NewGetDeviceVersionRequest(server string, name Name, number VersionNumber) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "number", number, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "integer", Format: "int64"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/devices/" + pathParam0 + "/versions/" + pathParam1
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewListFailureClassesRequest constructs an http.Request for the ListFailureClasses method
+func NewListFailureClassesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/failure-classes"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewLoginRequest calls the generic Login builder with application/json body
 func NewLoginRequest(server string, body LoginJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -2998,6 +3877,154 @@ func NewPutOutputGroupRequestWithBody(server string, name Name, contentType stri
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListRunsRequest constructs an http.Request for the ListRuns method
+func NewListRunsRequest(server string, params *ListRunsParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/runs"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		// queryValues collects non-styled parameters (passthrough, JSON)
+		// that are safe to round-trip through url.Values.Encode().
+		queryValues := queryURL.Query()
+		// rawQueryFragments collects pre-encoded query fragments from
+		// styled parameters, preserving literal commas as delimiters
+		// per the OpenAPI spec (e.g. "color=blue,black,brown").
+		var rawQueryFragments []string
+
+		if params.Device != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "device", *params.Device, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.BackupGroup != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "backupGroup", *params.BackupGroup, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.State != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "state", *params.State, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.FailureClass != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "failureClass", *params.FailureClass, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "limit", *params.Limit, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "integer", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if params.Before != nil {
+
+			if queryFrag, err := runtime.StyleParamWithOptions("form", true, "before", *params.Before, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+				return nil, err
+			} else {
+				for _, qp := range strings.Split(queryFrag, "&") {
+					rawQueryFragments = append(rawQueryFragments, qp)
+				}
+			}
+
+		}
+
+		if encoded := queryValues.Encode(); encoded != "" {
+			rawQueryFragments = append(rawQueryFragments, encoded)
+		}
+		queryURL.RawQuery = strings.Join(rawQueryFragments, "&")
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetRunRequest constructs an http.Request for the GetRun method
+func NewGetRunRequest(server string, id ID) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/runs/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
 
 	return req, nil
 }
@@ -3739,6 +4766,75 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /devices/{name} (the `PutDevice` operationId).
 	PutDeviceWithResponse(ctx context.Context, name Name, body PutDeviceJSONRequestBody, reqEditors ...RequestEditorFn) (*PutDeviceResponse, error)
 
+	// BackupDeviceWithBodyWithResponse Back up a device now.
+	//
+	// Queues a backup ahead of scheduled work, even if the device's circuit
+	// breaker is open. When the device already has a queued or running
+	// backup, that run is returned with 200 instead of queuing another.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /devices/{name}/backup (the `BackupDevice` operationId).
+	BackupDeviceWithBodyWithResponse(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BackupDeviceResponse, error)
+
+	// BackupDeviceWithResponse Back up a device now.
+	//
+	// Queues a backup ahead of scheduled work, even if the device's circuit
+	// breaker is open. When the device already has a queued or running
+	// backup, that run is returned with 200 instead of queuing another.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /devices/{name}/backup (the `BackupDevice` operationId).
+	BackupDeviceWithResponse(ctx context.Context, name Name, body BackupDeviceJSONRequestBody, reqEditors ...RequestEditorFn) (*BackupDeviceResponse, error)
+
+	// DiffDeviceVersionsWithResponse Compare two versions of a device.
+	//
+	// Defaults compare the previous version with the latest.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /devices/{name}/diff (the `DiffDeviceVersions` operationId).
+	DiffDeviceVersionsWithResponse(ctx context.Context, name Name, params *DiffDeviceVersionsParams, reqEditors ...RequestEditorFn) (*DiffDeviceVersionsResponse, error)
+
+	// ForgetDeviceHostKeyWithResponse Forget the trusted SSH host key.
+	//
+	// The next backup trusts whatever key the device presents. Use it after
+	// replacing the device or regenerating its keys.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /devices/{name}/forget-host-key (the `ForgetDeviceHostKey` operationId).
+	ForgetDeviceHostKeyWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*ForgetDeviceHostKeyResponse, error)
+
+	// ResetDeviceBreakerWithResponse Close the device's circuit breaker so scheduled backups resume.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /devices/{name}/reset-breaker (the `ResetDeviceBreaker` operationId).
+	ResetDeviceBreakerWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*ResetDeviceBreakerResponse, error)
+
+	// ListDeviceVersionsWithResponse List a device's configuration versions, newest first.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /devices/{name}/versions (the `ListDeviceVersions` operationId).
+	ListDeviceVersionsWithResponse(ctx context.Context, name Name, params *ListDeviceVersionsParams, reqEditors ...RequestEditorFn) (*ListDeviceVersionsResponse, error)
+
+	// GetDeviceVersionWithResponse Get one version with its configuration.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /devices/{name}/versions/{number} (the `GetDeviceVersion` operationId).
+	GetDeviceVersionWithResponse(ctx context.Context, name Name, number VersionNumber, reqEditors ...RequestEditorFn) (*GetDeviceVersionResponse, error)
+
+	// ListFailureClassesWithResponse List the failure classes with their retry behavior and advice.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /failure-classes (the `ListFailureClasses` operationId).
+	ListFailureClassesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListFailureClassesResponse, error)
+
 	// LoginWithBodyWithResponse Log in with a username and password.
 	//
 	// Returns a session token valid for 12 hours and also sets it as an
@@ -3822,6 +4918,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with PUT /output-groups/{name} (the `PutOutputGroup` operationId).
 	PutOutputGroupWithResponse(ctx context.Context, name Name, body PutOutputGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*PutOutputGroupResponse, error)
+
+	// ListRunsWithResponse List backup runs, newest first.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /runs (the `ListRuns` operationId).
+	ListRunsWithResponse(ctx context.Context, params *ListRunsParams, reqEditors ...RequestEditorFn) (*ListRunsResponse, error)
+
+	// GetRunWithResponse Get a run with its step-by-step trace and deliveries.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /runs/{id} (the `GetRun` operationId).
+	GetRunWithResponse(ctx context.Context, id ID, reqEditors ...RequestEditorFn) (*GetRunResponse, error)
 
 	// GetSetupStatusWithResponse Report whether first-time setup is still required.
 	//
@@ -4920,6 +6030,335 @@ func (r PutDeviceResponse) ContentType() string {
 	return ""
 }
 
+type BackupDeviceResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Run
+	// JSON202 the response for an HTTP 202 `application/json` response
+	JSON202 *Run
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r BackupDeviceResponse) GetJSON200() *Run {
+	return r.JSON200
+}
+
+// GetJSON202 returns the response for an HTTP 202 `application/json` response
+func (r BackupDeviceResponse) GetJSON202() *Run {
+	return r.JSON202
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r BackupDeviceResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r BackupDeviceResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r BackupDeviceResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r BackupDeviceResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r BackupDeviceResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DiffDeviceVersionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConfigDiff
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r DiffDeviceVersionsResponse) GetJSON200() *ConfigDiff {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DiffDeviceVersionsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DiffDeviceVersionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DiffDeviceVersionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DiffDeviceVersionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DiffDeviceVersionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ForgetDeviceHostKeyResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ForgetDeviceHostKeyResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ForgetDeviceHostKeyResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ForgetDeviceHostKeyResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ForgetDeviceHostKeyResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ForgetDeviceHostKeyResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ResetDeviceBreakerResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ResetDeviceBreakerResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ResetDeviceBreakerResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ResetDeviceBreakerResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ResetDeviceBreakerResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ResetDeviceBreakerResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListDeviceVersionsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConfigVersionList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListDeviceVersionsResponse) GetJSON200() *ConfigVersionList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListDeviceVersionsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListDeviceVersionsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListDeviceVersionsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListDeviceVersionsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListDeviceVersionsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetDeviceVersionResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ConfigVersionDetail
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetDeviceVersionResponse) GetJSON200() *ConfigVersionDetail {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetDeviceVersionResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetDeviceVersionResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetDeviceVersionResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetDeviceVersionResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetDeviceVersionResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListFailureClassesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *FailureClassList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListFailureClassesResponse) GetJSON200() *FailureClassList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListFailureClassesResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListFailureClassesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListFailureClassesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListFailureClassesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListFailureClassesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 // LoginResponse200Headers the declared response headers of an HTTP 200 response for Login
 type LoginResponse200Headers struct {
 	SetCookie *string
@@ -5257,6 +6696,102 @@ func (r PutOutputGroupResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PutOutputGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListRunsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *RunList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListRunsResponse) GetJSON200() *RunList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListRunsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListRunsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListRunsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListRunsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListRunsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetRunResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Run
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetRunResponse) GetJSON200() *Run {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetRunResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetRunResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetRunResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetRunResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetRunResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -6324,6 +7859,123 @@ func (c *ClientWithResponses) PutDeviceWithResponse(ctx context.Context, name Na
 	return ParsePutDeviceResponse(rsp)
 }
 
+// BackupDeviceWithBodyWithResponse Back up a device now.
+//
+// Queues a backup ahead of scheduled work, even if the device's circuit
+// breaker is open. When the device already has a queued or running
+// backup, that run is returned with 200 instead of queuing another.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /devices/{name}/backup (the `BackupDevice` operationId).
+func (c *ClientWithResponses) BackupDeviceWithBodyWithResponse(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*BackupDeviceResponse, error) {
+	rsp, err := c.BackupDeviceWithBody(ctx, name, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBackupDeviceResponse(rsp)
+}
+
+// BackupDeviceWithResponse Back up a device now.
+//
+// Queues a backup ahead of scheduled work, even if the device's circuit
+// breaker is open. When the device already has a queued or running
+// backup, that run is returned with 200 instead of queuing another.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /devices/{name}/backup (the `BackupDevice` operationId).
+func (c *ClientWithResponses) BackupDeviceWithResponse(ctx context.Context, name Name, body BackupDeviceJSONRequestBody, reqEditors ...RequestEditorFn) (*BackupDeviceResponse, error) {
+	rsp, err := c.BackupDevice(ctx, name, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseBackupDeviceResponse(rsp)
+}
+
+// DiffDeviceVersionsWithResponse Compare two versions of a device.
+//
+// Defaults compare the previous version with the latest.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /devices/{name}/diff (the `DiffDeviceVersions` operationId).
+func (c *ClientWithResponses) DiffDeviceVersionsWithResponse(ctx context.Context, name Name, params *DiffDeviceVersionsParams, reqEditors ...RequestEditorFn) (*DiffDeviceVersionsResponse, error) {
+	rsp, err := c.DiffDeviceVersions(ctx, name, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDiffDeviceVersionsResponse(rsp)
+}
+
+// ForgetDeviceHostKeyWithResponse Forget the trusted SSH host key.
+//
+// The next backup trusts whatever key the device presents. Use it after
+// replacing the device or regenerating its keys.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /devices/{name}/forget-host-key (the `ForgetDeviceHostKey` operationId).
+func (c *ClientWithResponses) ForgetDeviceHostKeyWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*ForgetDeviceHostKeyResponse, error) {
+	rsp, err := c.ForgetDeviceHostKey(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseForgetDeviceHostKeyResponse(rsp)
+}
+
+// ResetDeviceBreakerWithResponse Close the device's circuit breaker so scheduled backups resume.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /devices/{name}/reset-breaker (the `ResetDeviceBreaker` operationId).
+func (c *ClientWithResponses) ResetDeviceBreakerWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*ResetDeviceBreakerResponse, error) {
+	rsp, err := c.ResetDeviceBreaker(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseResetDeviceBreakerResponse(rsp)
+}
+
+// ListDeviceVersionsWithResponse List a device's configuration versions, newest first.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /devices/{name}/versions (the `ListDeviceVersions` operationId).
+func (c *ClientWithResponses) ListDeviceVersionsWithResponse(ctx context.Context, name Name, params *ListDeviceVersionsParams, reqEditors ...RequestEditorFn) (*ListDeviceVersionsResponse, error) {
+	rsp, err := c.ListDeviceVersions(ctx, name, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListDeviceVersionsResponse(rsp)
+}
+
+// GetDeviceVersionWithResponse Get one version with its configuration.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /devices/{name}/versions/{number} (the `GetDeviceVersion` operationId).
+func (c *ClientWithResponses) GetDeviceVersionWithResponse(ctx context.Context, name Name, number VersionNumber, reqEditors ...RequestEditorFn) (*GetDeviceVersionResponse, error) {
+	rsp, err := c.GetDeviceVersion(ctx, name, number, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetDeviceVersionResponse(rsp)
+}
+
+// ListFailureClassesWithResponse List the failure classes with their retry behavior and advice.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /failure-classes (the `ListFailureClasses` operationId).
+func (c *ClientWithResponses) ListFailureClassesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListFailureClassesResponse, error) {
+	rsp, err := c.ListFailureClasses(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListFailureClassesResponse(rsp)
+}
+
 // LoginWithBodyWithResponse Log in with a username and password.
 //
 // Returns a session token valid for 12 hours and also sets it as an
@@ -6466,6 +8118,32 @@ func (c *ClientWithResponses) PutOutputGroupWithResponse(ctx context.Context, na
 		return nil, err
 	}
 	return ParsePutOutputGroupResponse(rsp)
+}
+
+// ListRunsWithResponse List backup runs, newest first.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /runs (the `ListRuns` operationId).
+func (c *ClientWithResponses) ListRunsWithResponse(ctx context.Context, params *ListRunsParams, reqEditors ...RequestEditorFn) (*ListRunsResponse, error) {
+	rsp, err := c.ListRuns(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListRunsResponse(rsp)
+}
+
+// GetRunWithResponse Get a run with its step-by-step trace and deliveries.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /runs/{id} (the `GetRun` operationId).
+func (c *ClientWithResponses) GetRunWithResponse(ctx context.Context, id ID, reqEditors ...RequestEditorFn) (*GetRunResponse, error) {
+	rsp, err := c.GetRun(ctx, id, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetRunResponse(rsp)
 }
 
 // GetSetupStatusWithResponse Report whether first-time setup is still required.
@@ -7384,6 +9062,236 @@ func ParsePutDeviceResponse(rsp *http.Response) (*PutDeviceResponse, error) {
 	return response, nil
 }
 
+// ParseBackupDeviceResponse parses an HTTP response from a BackupDeviceWithResponse call
+func ParseBackupDeviceResponse(rsp *http.Response) (*BackupDeviceResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &BackupDeviceResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Run
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest Run
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDiffDeviceVersionsResponse parses an HTTP response from a DiffDeviceVersionsWithResponse call
+func ParseDiffDeviceVersionsResponse(rsp *http.Response) (*DiffDeviceVersionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DiffDeviceVersionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConfigDiff
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseForgetDeviceHostKeyResponse parses an HTTP response from a ForgetDeviceHostKeyWithResponse call
+func ParseForgetDeviceHostKeyResponse(rsp *http.Response) (*ForgetDeviceHostKeyResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ForgetDeviceHostKeyResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseResetDeviceBreakerResponse parses an HTTP response from a ResetDeviceBreakerWithResponse call
+func ParseResetDeviceBreakerResponse(rsp *http.Response) (*ResetDeviceBreakerResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ResetDeviceBreakerResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListDeviceVersionsResponse parses an HTTP response from a ListDeviceVersionsWithResponse call
+func ParseListDeviceVersionsResponse(rsp *http.Response) (*ListDeviceVersionsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListDeviceVersionsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConfigVersionList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetDeviceVersionResponse parses an HTTP response from a GetDeviceVersionWithResponse call
+func ParseGetDeviceVersionResponse(rsp *http.Response) (*GetDeviceVersionResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetDeviceVersionResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ConfigVersionDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListFailureClassesResponse parses an HTTP response from a ListFailureClassesWithResponse call
+func ParseListFailureClassesResponse(rsp *http.Response) (*ListFailureClassesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListFailureClassesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest FailureClassList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseLoginResponse parses an HTTP response from a LoginWithResponse call
 func ParseLoginResponse(rsp *http.Response) (*LoginResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -7627,6 +9535,72 @@ func ParsePutOutputGroupResponse(rsp *http.Response) (*PutOutputGroupResponse, e
 			return nil, err
 		}
 		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListRunsResponse parses an HTTP response from a ListRunsWithResponse call
+func ParseListRunsResponse(rsp *http.Response) (*ListRunsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListRunsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest RunList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetRunResponse parses an HTTP response from a GetRunWithResponse call
+func ParseGetRunResponse(rsp *http.Response) (*GetRunResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetRunResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Run
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Problem

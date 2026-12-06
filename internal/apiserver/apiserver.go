@@ -16,6 +16,9 @@ import (
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/buildinfo"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/output"
+	"github.com/netrove/netrove/internal/scheduler"
+	"github.com/netrove/netrove/internal/versions"
 )
 
 // SessionCookie is the name of the web UI's session cookie.
@@ -31,6 +34,9 @@ type Deps struct {
 	Log       *slog.Logger
 	Auth      *auth.Service
 	Inventory *inventory.Service
+	Scheduler *scheduler.Scheduler
+	Versions  *versions.Store
+	Outputs   *output.Service
 }
 
 // Server implements apigen.StrictServerInterface.

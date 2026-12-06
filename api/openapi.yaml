@@ -34,6 +34,10 @@ tags:
     description: When devices are backed up, with queueing, retry and circuit breaker settings.
   - name: output-groups
     description: Where new configuration versions are delivered.
+  - name: backups
+    description: Backup runs, manual backups and per-device backup controls.
+  - name: versions
+    description: Configuration history and diffs.
 paths:
   /setup:
     get:
@@ -747,6 +751,205 @@ paths:
                 $ref: "#/components/schemas/TemplateDetail"
         default:
           $ref: "#/components/responses/Problem"
+  /devices/{name}/backup:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    post:
+      operationId: backupDevice
+      tags: [backups]
+      summary: Back up a device now.
+      description: |
+        Queues a backup ahead of scheduled work, even if the device's circuit
+        breaker is open. When the device already has a queued or running
+        backup, that run is returned with 200 instead of queuing another.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupRequest"
+      responses:
+        "200":
+          description: A backup was already queued or running.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        "202":
+          description: Queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        default:
+          $ref: "#/components/responses/Problem"
+  /devices/{name}/reset-breaker:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    post:
+      operationId: resetDeviceBreaker
+      tags: [backups]
+      summary: Close the device's circuit breaker so scheduled backups resume.
+      responses:
+        "204":
+          description: Reset.
+        default:
+          $ref: "#/components/responses/Problem"
+  /devices/{name}/forget-host-key:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    post:
+      operationId: forgetDeviceHostKey
+      tags: [backups]
+      summary: Forget the trusted SSH host key.
+      description: |
+        The next backup trusts whatever key the device presents. Use it after
+        replacing the device or regenerating its keys.
+      responses:
+        "204":
+          description: Forgotten.
+        default:
+          $ref: "#/components/responses/Problem"
+  /devices/{name}/versions:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: listDeviceVersions
+      tags: [versions]
+      summary: List a device's configuration versions, newest first.
+      parameters:
+        - $ref: "#/components/parameters/Limit"
+        - name: before
+          in: query
+          description: Only versions with a lower number, for paging.
+          schema:
+            type: integer
+            format: int64
+      responses:
+        "200":
+          description: Versions.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigVersionList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /devices/{name}/versions/{number}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+      - $ref: "#/components/parameters/VersionNumber"
+    get:
+      operationId: getDeviceVersion
+      tags: [versions]
+      summary: Get one version with its configuration.
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigVersionDetail"
+        default:
+          $ref: "#/components/responses/Problem"
+  /devices/{name}/diff:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: diffDeviceVersions
+      tags: [versions]
+      summary: Compare two versions of a device.
+      description: Defaults compare the previous version with the latest.
+      parameters:
+        - name: from
+          in: query
+          description: Version number; negative numbers count back from the latest.
+          schema:
+            type: integer
+            format: int64
+            default: -2
+        - name: to
+          in: query
+          description: Version number; negative numbers count back from the latest.
+          schema:
+            type: integer
+            format: int64
+            default: -1
+      responses:
+        "200":
+          description: The difference.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConfigDiff"
+        default:
+          $ref: "#/components/responses/Problem"
+  /runs:
+    get:
+      operationId: listRuns
+      tags: [backups]
+      summary: List backup runs, newest first.
+      parameters:
+        - name: device
+          in: query
+          schema:
+            type: string
+        - name: backupGroup
+          in: query
+          schema:
+            type: string
+        - name: state
+          in: query
+          schema:
+            $ref: "#/components/schemas/RunState"
+        - name: failureClass
+          in: query
+          schema:
+            $ref: "#/components/schemas/FailureClassName"
+        - $ref: "#/components/parameters/Limit"
+        - name: before
+          in: query
+          description: A run ID from the previous page; returns older runs.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Runs.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /runs/{id}:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    get:
+      operationId: getRun
+      tags: [backups]
+      summary: Get a run with its step-by-step trace and deliveries.
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Run"
+        default:
+          $ref: "#/components/responses/Problem"
+  /failure-classes:
+    get:
+      operationId: listFailureClasses
+      tags: [backups]
+      summary: List the failure classes with their retry behavior and advice.
+      responses:
+        "200":
+          description: Failure classes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FailureClassList"
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   securitySchemes:
     bearerAuth:
@@ -758,6 +961,29 @@ components:
       in: cookie
       name: netrove_session
   parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    VersionNumber:
+      name: number
+      in: path
+      required: true
+      description: Version number; negative numbers count back from the latest (-1 is the latest).
+      schema:
+        type: integer
+        format: int64
+    Limit:
+      name: limit
+      in: query
+      description: Maximum number of items, 1 to 1000.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 100
     Name:
       name: name
       in: path
@@ -778,6 +1004,216 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    BackupRequest:
+      type: object
+      properties:
+        force:
+          type: boolean
+          default: false
+          description: Store the configuration even if it shrank so much that it looks truncated.
+    RunState:
+      type: string
+      enum: [queued, running, succeeded, failed, skipped]
+    FailureClassName:
+      type: string
+      enum: [UNREACHABLE, CONNECT_TIMEOUT, SSH_NEGOTIATION, AUTH_FAILED, AUTHZ_DENIED, PROMPT_TIMEOUT,
+        COMMAND_REJECTED, OUTPUT_INVALID, CIRCUIT_OPEN, OUTPUT_WRITE, INTERNAL]
+    FailureClass:
+      type: object
+      required: [name, retryable, advice]
+      properties:
+        name:
+          $ref: "#/components/schemas/FailureClassName"
+        retryable:
+          type: boolean
+        advice:
+          type: string
+    FailureClassList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/FailureClass"
+    RunStep:
+      type: object
+      required: [name, durationMs, ok]
+      properties:
+        name:
+          type: string
+          example: connect
+        durationMs:
+          type: integer
+          format: int64
+        ok:
+          type: boolean
+        detail:
+          type: string
+    Delivery:
+      type: object
+      required: [id, target, outputGroup, state, attempts]
+      properties:
+        id:
+          type: string
+        outputGroup:
+          type: string
+        target:
+          type: string
+        state:
+          type: string
+          enum: [pending, delivered, superseded, failed]
+        attempts:
+          type: integer
+        nextAttemptAt:
+          type: string
+          format: date-time
+        lastError:
+          type: string
+        deliveredAt:
+          type: string
+          format: date-time
+    Run:
+      type: object
+      required: [id, device, backupGroup, nodePool, reason, attempt, state, queuedAt, steps]
+      properties:
+        id:
+          type: string
+        device:
+          type: string
+        backupGroup:
+          type: string
+        nodePool:
+          type: string
+        reason:
+          type: string
+          enum: [schedule, manual, retry]
+        attempt:
+          type: integer
+        state:
+          $ref: "#/components/schemas/RunState"
+        force:
+          type: boolean
+        requestedBy:
+          type: string
+        notBefore:
+          type: string
+          format: date-time
+          description: Retries wait until this time.
+        queuedAt:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        finishedAt:
+          type: string
+          format: date-time
+        durationMs:
+          type: integer
+          format: int64
+        collector:
+          type: string
+        failureClass:
+          $ref: "#/components/schemas/FailureClassName"
+        advice:
+          type: string
+          description: What to check for this failure class.
+        message:
+          type: string
+        credentialUsed:
+          type: string
+        versionNumber:
+          type: integer
+          format: int64
+          description: The version this run created or confirmed.
+        changed:
+          type: boolean
+          description: True when the run created a new version.
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunStep"
+        deliveries:
+          type: array
+          description: Present on single-run responses for runs that created a version.
+          items:
+            $ref: "#/components/schemas/Delivery"
+    RunList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Run"
+        next:
+          type: string
+          description: Pass as before to get the next page; absent on the last page.
+    ConfigVersion:
+      type: object
+      required: [device, number, hash, template, size, lines, linesAdded, linesRemoved, createdAt]
+      properties:
+        device:
+          type: string
+        number:
+          type: integer
+          format: int64
+        hash:
+          type: string
+          description: SHA-256 of the configuration.
+        template:
+          type: string
+        runId:
+          type: string
+        size:
+          type: integer
+          format: int64
+        lines:
+          type: integer
+          format: int64
+        linesAdded:
+          type: integer
+          format: int64
+        linesRemoved:
+          type: integer
+          format: int64
+        createdAt:
+          type: string
+          format: date-time
+    ConfigVersionList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ConfigVersion"
+    ConfigVersionDetail:
+      allOf:
+        - $ref: "#/components/schemas/ConfigVersion"
+        - type: object
+          required: [config]
+          properties:
+            config:
+              type: string
+    ConfigDiff:
+      type: object
+      required: [from, to, unified, linesAdded, linesRemoved]
+      properties:
+        from:
+          $ref: "#/components/schemas/ConfigVersion"
+        to:
+          $ref: "#/components/schemas/ConfigVersion"
+        unified:
+          type: string
+          description: Unified diff with three lines of context; empty when identical.
+        linesAdded:
+          type: integer
+          format: int64
+        linesRemoved:
+          type: integer
+          format: int64
     VersionInfo:
       type: object
       required: [version, commit, buildDate, goVersion]
@@ -1136,6 +1572,28 @@ components:
           description: What keeps the device from being ready, and how to fix it.
           items:
             type: string
+        nextRunAt:
+          type: string
+          format: date-time
+        lastRunId:
+          type: string
+        lastSuccessAt:
+          type: string
+          format: date-time
+        lastFailureAt:
+          type: string
+          format: date-time
+        lastFailureClass:
+          $ref: "#/components/schemas/FailureClassName"
+        consecutiveFailures:
+          type: integer
+        breakerOpenUntil:
+          type: string
+          format: date-time
+          description: Set while the circuit breaker is open.
+        latestVersion:
+          type: integer
+          format: int64
     Device:
       type: object
       required: [metadata, spec]

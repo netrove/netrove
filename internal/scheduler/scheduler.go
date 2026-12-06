@@ -93,6 +93,9 @@ func (s *Scheduler) Run(ctx context.Context) error {
 			}
 			lastSync = time.Now()
 		}
+		if err := s.syncNew(ctx); err != nil && ctx.Err() == nil {
+			s.log.Error("scheduling new devices failed", "err", err)
+		}
 		if err := s.Reap(ctx); err != nil && ctx.Err() == nil {
 			s.log.Error("reaping expired leases failed", "err", err)
 		}
@@ -226,6 +229,42 @@ func (s *Scheduler) Sync(ctx context.Context) error {
 		}
 		if err != nil {
 			return fmt.Errorf("sync device %s: %w", d.Meta.Name, err)
+		}
+	}
+	return nil
+}
+
+// syncNew creates state for devices added since the last sync, so they are
+// backed up within seconds instead of at the next full sync.
+func (s *Scheduler) syncNew(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx,
+		"SELECT d.name, d.backup_group FROM devices d LEFT JOIN device_state ds ON ds.device = d.name WHERE ds.device IS NULL")
+	if err != nil {
+		return err
+	}
+	type dev struct{ name, group string }
+	var fresh []dev
+	for rows.Next() {
+		var d dev
+		if err := rows.Scan(&d.name, &d.group); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		fresh = append(fresh, d)
+	}
+	if err := rows.Close(); err != nil || len(fresh) == 0 {
+		return err
+	}
+	groups, err := s.backupGroups(ctx)
+	if err != nil {
+		return err
+	}
+	now := s.now()
+	for _, d := range fresh {
+		if g, ok := groups[d.group]; ok {
+			if err := s.ensureState(ctx, s.db, d.name, scheduleKey(g.Spec.Schedule), now); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

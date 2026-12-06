@@ -14,19 +14,25 @@ import (
 	"github.com/netrove/netrove/api"
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/output"
+	"github.com/netrove/netrove/internal/scheduler"
 	"github.com/netrove/netrove/internal/secrets"
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/store/storetest"
 	"github.com/netrove/netrove/internal/templates"
+	"github.com/netrove/netrove/internal/versions"
 )
 
 const pw = "correct horse battery"
 
 type env struct {
-	t    *testing.T
-	srv  *httptest.Server
-	auth *auth.Service
-	db   *store.DB
+	t     *testing.T
+	srv   *httptest.Server
+	auth  *auth.Service
+	db    *store.DB
+	inv   *inventory.Service
+	sched *scheduler.Scheduler
+	outs  *output.Service
 }
 
 func newEnv(t *testing.T) *env {
@@ -50,9 +56,13 @@ func newEnv(t *testing.T) *env {
 	if err := inv.EnsureDefaults(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	srv := httptest.NewServer(New(Deps{Auth: a, Inventory: inv}).Handler())
+	vs := versions.New(db)
+	sched := scheduler.New(db, inv, vs, nil)
+	outs := output.New(db, inv, vs, t.TempDir(), nil)
+	sched.OnVersion = func(ctx context.Context, r *scheduler.Run, v *versions.Version) { _ = outs.Enqueue(ctx, r.Device, v) }
+	srv := httptest.NewServer(New(Deps{Auth: a, Inventory: inv, Scheduler: sched, Versions: vs, Outputs: outs}).Handler())
 	t.Cleanup(srv.Close)
-	return &env{t: t, srv: srv, auth: a, db: db}
+	return &env{t: t, srv: srv, auth: a, db: db, inv: inv, sched: sched, outs: outs}
 }
 
 type resp struct {

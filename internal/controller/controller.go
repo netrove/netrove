@@ -102,7 +102,10 @@ func (c *Controller) Handler() http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("GET /metrics", c.serveMetrics)
-	mux.Handle("/api/v1/", apiserver.New(apiserver.Deps{Log: c.log, Auth: c.auth, Inventory: c.inventory}).Handler())
+	mux.Handle("/api/v1/", apiserver.New(apiserver.Deps{
+		Log: c.log, Auth: c.auth, Inventory: c.inventory,
+		Scheduler: c.scheduler, Versions: c.versions, Outputs: c.outputs,
+	}).Handler())
 	mux.Handle("/", http.FileServerFS(web.FS()))
 	for _, register := range c.ext.Routes {
 		register(mux)
@@ -224,6 +227,27 @@ func (c *Controller) Close() error {
 	return c.db.Close()
 }
 
+// StartBackground starts the scheduler, the output delivery loop and the
+// built-in collector. The returned function stops them and waits. Run
+// calls it; tests that serve Handler themselves can too.
+func (c *Controller) StartBackground(ctx context.Context) (stop func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	var wg sync.WaitGroup
+	wg.Go(func() { _ = c.scheduler.Run(ctx) })
+	wg.Go(func() { _ = c.outputs.Run(ctx) })
+	if n := c.cfg.CollectorConcurrency; n > 0 {
+		lc := &scheduler.LocalCollector{Scheduler: c.scheduler, Name: "builtin", Pools: []string{"default"}, Concurrency: n}
+		wg.Go(func() { _ = lc.Run(ctx) })
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			cancel()
+			wg.Wait()
+		})
+	}
+}
+
 // Run opens the control plane if needed, serves until ctx is cancelled and
 // shuts down gracefully.
 func (c *Controller) Run(ctx context.Context) error {
@@ -274,16 +298,8 @@ func (c *Controller) Run(ctx context.Context) error {
 			errc <- srv.Serve(ln)
 		}
 	}()
-	bgCtx, stopBackground := context.WithCancel(ctx)
-	var bg sync.WaitGroup
-	defer bg.Wait()
+	stopBackground := c.StartBackground(ctx)
 	defer stopBackground()
-	bg.Go(func() { _ = c.scheduler.Run(bgCtx) })
-	bg.Go(func() { _ = c.outputs.Run(bgCtx) })
-	if n := c.cfg.CollectorConcurrency; n > 0 {
-		lc := &scheduler.LocalCollector{Scheduler: c.scheduler, Name: "builtin", Pools: []string{"default"}, Concurrency: n}
-		bg.Go(func() { _ = lc.Run(bgCtx) })
-	}
 	c.ready.Store(true)
 
 	select {
@@ -294,7 +310,6 @@ func (c *Controller) Run(ctx context.Context) error {
 	c.ready.Store(false)
 	c.log.Info("shutting down")
 	stopBackground()
-	bg.Wait()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {

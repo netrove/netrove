@@ -23,6 +23,7 @@ import (
 type column struct {
 	header, path string
 	wide         bool
+	time         bool // an RFC 3339 time, shown in local time
 }
 
 // resource describes an inventory resource for the generic commands.
@@ -39,7 +40,11 @@ var resources = []resource{
 		{header: "NAME", path: "metadata.name"}, {header: "ADDRESS", path: "spec.address"}, {header: "TEMPLATE", path: "spec.template"},
 		{header: "READY", path: "status.ready"}, {header: "ACCESS PROFILE", path: "spec.accessProfile", wide: true},
 		{header: "BACKUP GROUP", path: "spec.backupGroup"}, {header: "OUTPUT GROUP", path: "spec.outputGroup", wide: true},
-		{header: "GROUP", path: "spec.group", wide: true}, {header: "PROBLEMS", path: "status.problems", wide: true},
+		{header: "GROUP", path: "spec.group", wide: true}, {header: "VERSION", path: "status.latestVersion"},
+		{header: "LAST SUCCESS", path: "status.lastSuccessAt", time: true}, {header: "LAST FAILURE", path: "status.lastFailureClass"},
+		{header: "NEXT RUN", path: "status.nextRunAt", time: true, wide: true},
+		{header: "BREAKER OPEN UNTIL", path: "status.breakerOpenUntil", time: true, wide: true},
+		{header: "PROBLEMS", path: "status.problems", wide: true},
 	}},
 	{plural: "access-profiles", singular: "access-profile", aliases: []string{"ap"}, kind: "AccessProfile", path: "/access-profiles", columns: []column{
 		{header: "NAME", path: "metadata.name"}, {header: "PROTOCOL", path: "spec.protocol"}, {header: "PORT", path: "spec.port"},
@@ -185,7 +190,12 @@ func printTable(w io.Writer, res resource, items []any, wide bool) error {
 		var cells []string
 		for _, c := range res.columns {
 			if !c.wide || wide {
-				cells = append(cells, cell(lookup(it, c.path)))
+				v := lookup(it, c.path)
+				if c.time && v != nil {
+					cells = append(cells, shortTime(v))
+				} else {
+					cells = append(cells, cell(v))
+				}
 			}
 		}
 		fmt.Fprintln(tw, strings.Join(cells, "\t"))

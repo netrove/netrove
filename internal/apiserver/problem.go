@@ -10,6 +10,7 @@ import (
 	"github.com/netrove/netrove/internal/apigen"
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/scheduler"
 	"github.com/netrove/netrove/internal/validate"
 )
 
@@ -43,6 +44,10 @@ func toProblem(err error) problem {
 			p.fields = append(p.fields, fe)
 		}
 		return p
+	}
+	var notReady *scheduler.NotReadyError
+	if errors.As(err, &notReady) {
+		return problem{status: http.StatusConflict, title: "Device not ready", detail: err.Error()}
 	}
 	var inUse *inventory.InUseError
 	if errors.As(err, &inUse) {

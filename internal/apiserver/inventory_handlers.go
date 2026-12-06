@@ -338,9 +338,15 @@ func (s *Server) ListDevices(ctx context.Context, _ apigen.ListDevicesRequestObj
 	if err != nil {
 		return nil, err
 	}
+	bs, err := s.backupStatuses(ctx)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]apigen.Device, 0, len(devs))
 	for _, d := range devs {
-		items = append(items, toDevice(d))
+		out := toDevice(d)
+		bs.apply(&out)
+		items = append(items, out)
 	}
 	return apigen.ListDevices200JSONResponse{Items: items}, nil
 }
@@ -351,7 +357,13 @@ func (s *Server) GetDevice(ctx context.Context, r apigen.GetDeviceRequestObject)
 	if err != nil {
 		return nil, err
 	}
-	return apigen.GetDevice200JSONResponse(toDevice(d)), nil
+	out := toDevice(d)
+	bs, err := s.backupStatuses(ctx)
+	if err != nil {
+		return nil, err
+	}
+	bs.apply(&out)
+	return apigen.GetDevice200JSONResponse(out), nil
 }
 
 func (s *Server) saveDevice(ctx context.Context, body *apigen.Device, name string, mode inventory.WriteMode) (apigen.Device, bool, error) {

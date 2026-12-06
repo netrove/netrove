@@ -65,6 +65,12 @@ func Root() *Command {
 			createCmd(),
 			deleteCmd(),
 			applyCmd(),
+			describeCmd(),
+			backupCmd(),
+			showConfigCmd(),
+			diffCmd(),
+			devicePostCmd("reset-breaker", "Close a device's circuit breaker so scheduled backups resume", "reset-breaker", "circuit breaker reset"),
+			devicePostCmd("forget-host-key", "Trust the SSH host key a device presents on its next backup", "forget-host-key", "host key forgotten; the next backup trusts the key it sees"),
 		},
 	}
 }

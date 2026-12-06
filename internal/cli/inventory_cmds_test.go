@@ -23,7 +23,13 @@ type cliHarness struct {
 
 func newHarness(t *testing.T) *cliHarness {
 	t.Helper()
-	c := controller.New(controller.Config{DataDir: t.TempDir()}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	h, _ := newHarnessWith(t, controller.Config{DataDir: t.TempDir()})
+	return h
+}
+
+func newHarnessWith(t *testing.T, cfg controller.Config) (*cliHarness, *controller.Controller) {
+	t.Helper()
+	c := controller.New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	if err := c.Open(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +38,7 @@ func newHarness(t *testing.T) *cliHarness {
 	t.Cleanup(srv.Close)
 	h := &cliHarness{t: t, envs: map[string]string{"NETROVE_CONFIG": filepath.Join(t.TempDir(), "config.json")}}
 	h.ok("correct horse battery\n", "setup", "--server", srv.URL, "--code", c.SetupCode(), "--password-stdin")
-	return h
+	return h, c
 }
 
 func (h *cliHarness) run(stdin string, args ...string) (int, string, string) {
