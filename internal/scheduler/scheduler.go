@@ -56,6 +56,9 @@ type Scheduler struct {
 	// OnVersion, if set, is called after a run stores a new version, for
 	// delivering it to outputs. It must not block for long.
 	OnVersion func(ctx context.Context, run *Run, v *versions.Version)
+	// DisableTelnet refuses Telnet logins: runs of Telnet-only profiles
+	// fail, and ssh-then-telnet profiles use SSH alone.
+	DisableTelnet bool
 
 	wake chan struct{}
 }

@@ -124,11 +124,15 @@ func (e *env) setGroup(t *testing.T, fn func(*inventory.BackupGroupSpec)) {
 }
 
 func iosDevice(t *testing.T) *fakedevice.Server {
+	return fakedevice.Start(t, iosSpec(t))
+}
+
+func iosSpec(t *testing.T) fakedevice.Device {
 	run, err := os.ReadFile("../templates/testdata/cisco-ios.raw.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	return fakedevice.Start(t, fakedevice.Device{
+	return fakedevice.Device{
 		Hostname:       "core-sw01",
 		Users:          map[string]string{"backup": "pw-good"},
 		EnablePassword: "en-good",
@@ -138,7 +142,7 @@ func iosDevice(t *testing.T) *fakedevice.Server {
 			"show inventory":      `NAME: "Chassis", DESCR: "C9300-48P"`,
 			"show running-config": strings.ReplaceAll(string(run), "\r", ""),
 		},
-	})
+	}
 }
 
 func TestEndToEndWithLocalCollector(t *testing.T) {
@@ -486,4 +490,58 @@ func (e *env) claimOneAfterFailures(t *testing.T, n int) {
 		}
 		e.claimOne(t, failWith(failure.AuthFailed))
 	}
+}
+
+func TestTelnetAccessProfile(t *testing.T) {
+	storetest.ForEachMigrated(t, func(t *testing.T, db *store.DB) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		e := newEnv(t, db)
+		e.s.now = time.Now
+		dev := fakedevice.StartTelnet(t, iosSpec(t))
+		ap, _ := e.inv.GetAccessProfile(ctx, "default")
+		ap.Spec.Protocol, ap.Spec.Port = inventory.ProtocolTelnet, 0
+		ap.Spec.Default()
+		if ap.Spec.Port != 23 {
+			t.Fatalf("telnet default port = %d", ap.Spec.Port)
+		}
+		if _, _, err := e.inv.PutAccessProfile(ctx, ap, inventory.Upsert); err != nil {
+			t.Fatal(err)
+		}
+		e.addDevice(t, "old-sw01", dev.Addr, dev.Port)
+		if err := e.s.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.s.PlanDue(ctx); err != nil {
+			t.Fatal(err)
+		}
+		lc := e.s.LocalWorker("builtin", []string{"default"}, 4)
+		lc.PollInterval = 20 * time.Millisecond
+		go func() { _ = lc.Run(ctx) }()
+		r := waitFinished(t, e.s, "old-sw01", 1)
+		if r.State != StateSucceeded || !r.Changed {
+			t.Fatalf("telnet run: %+v", r)
+		}
+		lines, err := e.s.Log(ctx, r.ID, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var all strings.Builder
+		for _, l := range lines {
+			all.WriteString(l.Message + "\n")
+		}
+		if !strings.Contains(all.String(), "unencrypted") || !strings.Contains(all.String(), "logged in over Telnet") {
+			t.Fatalf("run log:\n%s", all.String())
+		}
+
+		// With Telnet disabled, the next run is not started.
+		e.s.DisableTelnet = true
+		if _, _, err := e.s.BackupNow(ctx, "old-sw01", BackupOptions{RequestedBy: "alice"}); err != nil {
+			t.Fatal(err)
+		}
+		r = waitFinished(t, e.s, "old-sw01", 2)
+		if r.State != StateSkipped || !strings.Contains(r.Message, "Telnet, which is disabled") {
+			t.Fatalf("run with telnet disabled: %+v", r)
+		}
+	})
 }

@@ -87,10 +87,26 @@ type Credential struct {
 	UsedBy                                        []string
 }
 
+// Access profile protocols.
+const (
+	ProtocolSSH           = "ssh"
+	ProtocolTelnet        = "telnet"
+	ProtocolSSHThenTelnet = "ssh-then-telnet"
+)
+
+// UsesTelnet reports whether the profile may log in over Telnet.
+func (s *AccessProfileSpec) UsesTelnet() bool {
+	return s.Protocol == ProtocolTelnet || s.Protocol == ProtocolSSHThenTelnet
+}
+
 // AccessProfileSpec says how to connect to devices.
 type AccessProfileSpec struct {
-	Protocol              string   `json:"protocol"`
-	Port                  int      `json:"port"`
+	// Protocol is ssh, telnet, or ssh-then-telnet: SSH first, and Telnet
+	// only when SSH is not available on the device.
+	Protocol string `json:"protocol"`
+	Port     int    `json:"port"`
+	// TelnetPort is the Telnet port for ssh-then-telnet.
+	TelnetPort            int      `json:"telnetPort,omitempty"`
 	Credentials           []string `json:"credentials"`
 	LegacyAlgorithms      bool     `json:"legacyAlgorithms"`
 	ConnectTimeoutSeconds int      `json:"connectTimeoutSeconds"`
@@ -105,6 +121,12 @@ func (s *AccessProfileSpec) Default() {
 	}
 	if s.Port == 0 {
 		s.Port = 22
+		if s.Protocol == ProtocolTelnet {
+			s.Port = 23
+		}
+	}
+	if s.Protocol == ProtocolSSHThenTelnet && s.TelnetPort == 0 {
+		s.TelnetPort = 23
 	}
 	if s.Credentials == nil {
 		s.Credentials = []string{}
@@ -121,8 +143,13 @@ func (s *AccessProfileSpec) Default() {
 }
 
 func (s *AccessProfileSpec) validate(v *validate.Errors) {
-	if s.Protocol != "ssh" {
-		v.Add("spec.protocol", "only ssh is supported in this release")
+	switch s.Protocol {
+	case ProtocolSSH, ProtocolTelnet, ProtocolSSHThenTelnet:
+	default:
+		v.Add("spec.protocol", "use ssh, telnet or ssh-then-telnet")
+	}
+	if s.TelnetPort < 0 || s.TelnetPort > 65535 {
+		v.Add("spec.telnetPort", "use a TCP port from 1 to 65535")
 	}
 	if s.Port < 1 || s.Port > 65535 {
 		v.Add("spec.port", "use a TCP port from 1 to 65535")

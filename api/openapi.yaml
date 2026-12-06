@@ -1698,13 +1698,26 @@ components:
       properties:
         protocol:
           type: string
-          enum: [ssh]
+          description: >-
+            How to log in. ssh-then-telnet tries SSH first and uses Telnet only
+            when SSH is not available on the device (refused, timed out or no
+            common algorithm), never after SSH rejected a login. Telnet sends
+            passwords unencrypted; the controller flag --disable-telnet turns
+            it off everywhere.
+          enum: [ssh, telnet, ssh-then-telnet]
           default: ssh
         port:
           type: integer
+          description: SSH port, or the Telnet port when protocol is telnet. A device's own port overrides it.
           minimum: 1
           maximum: 65535
           default: 22
+        telnetPort:
+          type: integer
+          description: Telnet port for ssh-then-telnet.
+          minimum: 1
+          maximum: 65535
+          default: 23
         credentials:
           type: array
           description: Credential names, tried in order until one logs in.

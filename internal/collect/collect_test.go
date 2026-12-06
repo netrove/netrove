@@ -193,3 +193,90 @@ func TestRunLogTellsTheWholeStory(t *testing.T) {
 		}
 	}
 }
+
+func TestTelnetBackup(t *testing.T) {
+	dev := fakedevice.StartTelnet(t, iosDevice())
+	bad := Credential{Name: "old", Username: "backup", Password: "nope"}
+	j := job(t, dev, bad, good)
+	j.Protocols = []string{ProtocolTelnet}
+	res := Run(context.Background(), j)
+	if !res.OK() {
+		t.Fatalf("run failed: %s %s\nsteps: %+v\nlog: %+v", res.FailureClass, res.Message, res.Steps, res.Log)
+	}
+	if res.CredentialUsed != "tacacs" || len(res.Outputs) != 3 || res.HostKey != "" {
+		t.Fatalf("credential %q outputs %d host key %q", res.CredentialUsed, len(res.Outputs), res.HostKey)
+	}
+	cfg := res.Outputs[2]
+	if !strings.Contains(cfg, "hostname core-sw01") || strings.Contains(cfg, "show running-config") || strings.Contains(cfg, "More") {
+		t.Fatalf("running-config output:\n%s", cfg)
+	}
+	var log strings.Builder
+	for _, l := range res.Log {
+		log.WriteString(l.Level + " " + l.Message + "\n")
+	}
+	for _, want := range []string{"using Telnet on port", "unencrypted", "credential old was rejected", "logged in over Telnet as backup"} {
+		if !strings.Contains(log.String(), want) {
+			t.Errorf("log lacks %q:\n%s", want, log.String())
+		}
+	}
+	if strings.Contains(log.String(), "pw-good") || strings.Contains(log.String(), "en-good") {
+		t.Fatalf("log contains a password:\n%s", log.String())
+	}
+}
+
+func TestTelnetAllCredentialsRejected(t *testing.T) {
+	dev := fakedevice.StartTelnet(t, iosDevice())
+	j := job(t, dev, Credential{Name: "old", Username: "backup", Password: "nope"})
+	j.Protocols = []string{ProtocolTelnet}
+	res := Run(context.Background(), j)
+	if res.FailureClass != failure.AuthFailed || !strings.Contains(res.Message, "old (user backup): rejected") {
+		t.Fatalf("got %s %s", res.FailureClass, res.Message)
+	}
+}
+
+func TestTelnetPasswordOnly(t *testing.T) {
+	d := iosDevice()
+	d.Users = map[string]string{"": "line-pw"}
+	dev := fakedevice.StartTelnet(t, d)
+	j := job(t, dev, Credential{Name: "line", Password: "line-pw", EnablePassword: "en-good"})
+	j.Protocols = []string{ProtocolTelnet}
+	if res := Run(context.Background(), j); !res.OK() {
+		t.Fatalf("run failed: %s %s", res.FailureClass, res.Message)
+	}
+}
+
+func TestSSHFallsBackToTelnet(t *testing.T) {
+	// Nothing listens on the SSH port.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedPort := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	dev := fakedevice.StartTelnet(t, iosDevice())
+	j := job(t, dev, good)
+	j.Port, j.TelnetPort = closedPort, dev.Port
+	j.Protocols = []string{ProtocolSSH, ProtocolTelnet}
+	res := Run(context.Background(), j)
+	if !res.OK() {
+		t.Fatalf("run failed: %s %s", res.FailureClass, res.Message)
+	}
+	found := false
+	for _, l := range res.Log {
+		if strings.Contains(l.Message, "SSH did not connect") && strings.Contains(l.Message, "falling back to Telnet") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("no fallback line in log: %+v", res.Log)
+	}
+
+	// A rejected SSH login does not fall back.
+	sshDev := fakedevice.Start(t, iosDevice())
+	j = job(t, sshDev, Credential{Name: "old", Username: "backup", Password: "nope"})
+	j.TelnetPort = dev.Port
+	j.Protocols = []string{ProtocolSSH, ProtocolTelnet}
+	if res := Run(context.Background(), j); res.FailureClass != failure.AuthFailed {
+		t.Fatalf("got %s %s", res.FailureClass, res.Message)
+	}
+}

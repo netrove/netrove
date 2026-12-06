@@ -100,12 +100,55 @@ func (r *runner) run(ctx context.Context) {
 		return
 	}
 	r.tpl = tpl
-	r.logf("info", "backing up %s at %s port %d with template %s (connect timeout %s, command timeout %s)",
-		r.job.Device, r.job.Address, r.job.Port, r.job.Template, time.Duration(r.job.ConnectTimeout), time.Duration(r.job.CommandTimeout))
+	r.logf("info", "backing up %s at %s with template %s (connect timeout %s, command timeout %s)",
+		r.job.Device, r.job.Address, r.job.Template, time.Duration(r.job.ConnectTimeout), time.Duration(r.job.CommandTimeout))
 	if len(r.job.Credentials) == 0 {
 		r.fail(failure.AuthFailed, "the access profile has no credentials")
 		return
 	}
+	protocols := r.job.Protocols
+	if len(protocols) == 0 {
+		protocols = []string{ProtocolSSH}
+	}
+	for i, proto := range protocols {
+		if i > 0 {
+			r.logf("warn", "%s did not connect (%s: %s); falling back to %s", protocolName(protocols[i-1]), r.res.FailureClass, r.res.Message, protocolName(proto))
+			r.res.FailureClass, r.res.Message = "", ""
+		}
+		switch proto {
+		case ProtocolSSH:
+			r.runSSH(ctx)
+		case ProtocolTelnet:
+			r.runTelnet(ctx)
+		default:
+			r.fail(failure.Internal, "unknown protocol %q", proto)
+			return
+		}
+		// Fall back only when the protocol itself was unavailable, never
+		// after a login was refused or a command failed.
+		if r.res.CredentialUsed != "" || !fallbackClass(r.res.FailureClass) {
+			break
+		}
+	}
+	if r.res.FailureClass == "" {
+		r.logf("info", "collected %d command outputs", len(r.res.Outputs))
+	}
+}
+
+// fallbackClass reports failures that mean a protocol is not available on
+// the device, so the next protocol may still work.
+func fallbackClass(c failure.Class) bool {
+	return c == failure.Unreachable || c == failure.ConnectTimeout || c == failure.SSHNegotiation
+}
+
+func protocolName(p string) string {
+	if p == ProtocolTelnet {
+		return "Telnet"
+	}
+	return "SSH"
+}
+
+func (r *runner) runSSH(ctx context.Context) {
 	client, cred := r.connect(ctx)
 	if client == nil {
 		return
@@ -116,9 +159,6 @@ func (r *runner) run(ctx context.Context) {
 	}()
 	r.res.CredentialUsed = cred.Name
 	r.shell(ctx, client, cred)
-	if r.res.FailureClass == "" {
-		r.logf("info", "collected %d command outputs", len(r.res.Outputs))
-	}
 }
 
 func (r *runner) timeouts() (connect, command time.Duration) {
@@ -139,13 +179,14 @@ func (r *runner) connect(ctx context.Context) (*ssh.Client, Credential) {
 
 	start := time.Now()
 	r.begin("connect")
+	r.logf("info", "using SSH on port %d", r.job.Port)
 	var authFailures []string
 	for i, cred := range r.job.Credentials {
 		r.logf("info", "connecting to %s", addr)
 		dialStart := time.Now()
 		conn, err := (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, "tcp", addr)
 		if err != nil {
-			class, msg := classifyDial(err)
+			class, msg := classifyDial(err, "SSH")
 			r.step("connect", start, false, msg)
 			r.fail(class, "%s: %s", addr, msg)
 			return nil, Credential{}
@@ -260,13 +301,13 @@ func isAuthError(err error) bool {
 	return strings.Contains(err.Error(), "unable to authenticate") || strings.Contains(err.Error(), "no supported methods remain")
 }
 
-func classifyDial(err error) (failure.Class, string) {
+func classifyDial(err error, proto string) (failure.Class, string) {
 	var ne net.Error
 	switch {
 	case errors.As(err, &ne) && ne.Timeout():
 		return failure.ConnectTimeout, "TCP connection timed out"
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return failure.Unreachable, "connection refused; is SSH enabled on this port?"
+		return failure.Unreachable, "connection refused; is " + proto + " enabled on this port?"
 	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
 		return failure.Unreachable, "no route to host"
 	}
@@ -327,15 +368,22 @@ func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential)
 		return
 	}
 	term := newTerminal(stdout, stdin)
-	prompt := r.tpl.Prompt()
 	r.logf("info", "shell opened; waiting for a prompt matching %q", r.tpl.Spec.Prompt)
 
-	text, _, err := term.waitFor(ctx, cmdTimeout, prompt)
+	text, _, err := term.waitFor(ctx, cmdTimeout, r.tpl.Prompt())
 	if err != nil {
 		r.promptFailure("wait for prompt", start, text, err)
 		return
 	}
 	r.step("wait for prompt", start, true, "prompt: "+lastLine(text))
+	r.interact(ctx, term, cred, text)
+}
+
+// interact runs the template on a terminal that shows a prompt; text is
+// the output that ended with that prompt.
+func (r *runner) interact(ctx context.Context, term *terminal, cred Credential, text string) {
+	_, cmdTimeout := r.timeouts()
+	prompt := r.tpl.Prompt()
 
 	if enable := r.tpl.EnableWhen(); enable != nil && enable.MatchString(lastLine(text)) {
 		if !r.enable(ctx, term, cred, cmdTimeout) {

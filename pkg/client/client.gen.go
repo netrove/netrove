@@ -17,13 +17,19 @@ import (
 
 // Defines values for AccessProfileSpecProtocol.
 const (
-	Ssh AccessProfileSpecProtocol = "ssh"
+	Ssh           AccessProfileSpecProtocol = "ssh"
+	SshThenTelnet AccessProfileSpecProtocol = "ssh-then-telnet"
+	Telnet        AccessProfileSpecProtocol = "telnet"
 )
 
 // Valid indicates whether the value is a known member of the AccessProfileSpecProtocol enum.
 func (e AccessProfileSpecProtocol) Valid() bool {
 	switch e {
 	case Ssh:
+		return true
+	case SshThenTelnet:
+		return true
+	case Telnet:
 		return true
 	default:
 		return false
@@ -295,12 +301,19 @@ type AccessProfileSpec struct {
 	LegacyAlgorithms *bool `json:"legacyAlgorithms,omitempty"`
 
 	// NodePool Collector node pool that reaches these devices.
-	NodePool *string                    `json:"nodePool,omitempty"`
-	Port     *int                       `json:"port,omitempty"`
+	NodePool *string `json:"nodePool,omitempty"`
+
+	// Port SSH port, or the Telnet port when protocol is telnet. A device's own port overrides it.
+	Port *int `json:"port,omitempty"`
+
+	// Protocol How to log in. ssh-then-telnet tries SSH first and uses Telnet only when SSH is not available on the device (refused, timed out or no common algorithm), never after SSH rejected a login. Telnet sends passwords unencrypted; the controller flag --disable-telnet turns it off everywhere.
 	Protocol *AccessProfileSpecProtocol `json:"protocol,omitempty"`
+
+	// TelnetPort Telnet port for ssh-then-telnet.
+	TelnetPort *int `json:"telnetPort,omitempty"`
 }
 
-// AccessProfileSpecProtocol defines model for AccessProfileSpec.Protocol.
+// AccessProfileSpecProtocol How to log in. ssh-then-telnet tries SSH first and uses Telnet only when SSH is not available on the device (refused, timed out or no common algorithm), never after SSH rejected a login. Telnet sends passwords unencrypted; the controller flag --disable-telnet turns it off everywhere.
 type AccessProfileSpecProtocol string
 
 // BackupGroup defines model for BackupGroup.

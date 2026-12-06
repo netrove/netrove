@@ -48,6 +48,7 @@ var resources = []resource{
 	}},
 	{plural: "access-profiles", singular: "access-profile", aliases: []string{"ap"}, kind: "AccessProfile", path: "/access-profiles", columns: []column{
 		{header: "NAME", path: "metadata.name"}, {header: "PROTOCOL", path: "spec.protocol"}, {header: "PORT", path: "spec.port"},
+		{header: "TELNET PORT", path: "spec.telnetPort", wide: true},
 		{header: "CREDENTIALS", path: "spec.credentials"}, {header: "NODE POOL", path: "spec.nodePool", wide: true},
 		{header: "LEGACY ALGORITHMS", path: "spec.legacyAlgorithms", wide: true}, {header: "DEVICES", path: "status.devices"},
 	}},

@@ -164,8 +164,8 @@ func createCredentialCmd() *Command {
 
 func createAccessProfileCmd() *Command {
 	var cf clientFlags
-	var credentials, nodePool, description string
-	var port, connectTimeout, commandTimeout int
+	var credentials, nodePool, description, protocol string
+	var port, telnetPort, connectTimeout, commandTimeout int
 	var legacy bool
 	return &Command{
 		Name:  "access-profile",
@@ -174,7 +174,9 @@ func createAccessProfileCmd() *Command {
 		Flags: func(fs *flag.FlagSet) {
 			cf.register(fs)
 			fs.StringVar(&credentials, "credentials", "", "credential names to try in order, comma-separated")
-			fs.IntVar(&port, "port", 0, "SSH port (default 22)")
+			fs.StringVar(&protocol, "protocol", "", "ssh, telnet, or ssh-then-telnet to use Telnet only where SSH is unavailable (default ssh); Telnet is unencrypted")
+			fs.IntVar(&port, "port", 0, "SSH port, or the Telnet port with --protocol telnet (default 22, or 23 for telnet)")
+			fs.IntVar(&telnetPort, "telnet-port", 0, "Telnet port for ssh-then-telnet (default 23)")
 			fs.BoolVar(&legacy, "legacy-algorithms", false, "also offer old SSH algorithms for old devices")
 			fs.IntVar(&connectTimeout, "connect-timeout", 0, "connect timeout in seconds (default 15)")
 			fs.IntVar(&commandTimeout, "command-timeout", 0, "per-command timeout in seconds (default 120)")
@@ -186,7 +188,11 @@ func createAccessProfileCmd() *Command {
 				return err
 			}
 			spec := map[string]any{"credentials": splitList(credentials), "legacyAlgorithms": legacy}
+			if protocol != "" {
+				spec["protocol"] = protocol
+			}
 			setIf(spec, "port", port)
+			setIf(spec, "telnetPort", telnetPort)
 			setIf(spec, "connectTimeoutSeconds", connectTimeout)
 			setIf(spec, "commandTimeoutSeconds", commandTimeout)
 			if nodePool != "" {

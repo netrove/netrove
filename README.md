@@ -83,6 +83,18 @@ exports objects, and `netrove apply -f DIR` creates or updates them.
 Credentials are encrypted with a master key kept in `master.key` in the data
 directory (or `NETROVE_MASTER_KEY`); back it up separately from the database.
 
+Access profiles log in over SSH by default. For old devices without SSH, set
+`protocol: telnet` (port 23), or `protocol: ssh-then-telnet` to try SSH first
+and use Telnet only when SSH is not available on the device: refused, timed
+out or no common algorithm, never after SSH rejected a login. Telnet answers
+the device's `Username:` and `Password:` prompts (or a password alone) and
+sends them unencrypted, so each Telnet run log says so; start the controller
+with `--disable-telnet` to refuse Telnet everywhere.
+
+```sh
+netrove create access-profile legacy --credentials tacacs --protocol ssh-then-telnet
+```
+
 Built-in templates: `cisco-ios`, `cisco-nxos`, `cisco-iosxr`, `cisco-asa`,
 `junos`, `arista-eos`, `paloalto-panos`, `fortinet-fortios`, `aruba-aoscx`,
 `f5-bigip` (tmsh shell), `checkpoint-gaia` (Gaia OS settings, not policy),
@@ -101,6 +113,7 @@ Every flag can also be set as an environment variable.
 | `--tls-cert`, `--tls-key` | `NETROVE_TLS_CERT`, `NETROVE_TLS_KEY` | self-signed |
 | `--database-url` | `NETROVE_DATABASE_URL` | `sqlite:///data/netrove.db` |
 | `--insecure-http` | `NETROVE_INSECURE_HTTP` | `false` |
+| `--disable-telnet` | `NETROVE_DISABLE_TELNET` | `false` |
 | `--log-format` | `NETROVE_LOG_FORMAT` | `json` |
 | `--log-level` | `NETROVE_LOG_LEVEL` | `info` |
 | | `NETROVE_MASTER_KEY` | `master.key` in the data dir |

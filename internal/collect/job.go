@@ -22,6 +22,11 @@ type Job struct {
 	// TemplateYAML is the template definition, so collectors need no copy.
 	TemplateYAML string `json:"templateYaml"`
 
+	// Protocols are tried in order; a later one is used only when an
+	// earlier one is not available on the device. Empty means SSH.
+	Protocols []string `json:"protocols,omitempty"`
+	// TelnetPort is the Telnet port when SSH comes first; otherwise Port.
+	TelnetPort       int          `json:"telnetPort,omitempty"`
 	Credentials      []Credential `json:"credentials"`
 	LegacyAlgorithms bool         `json:"legacyAlgorithms"`
 	ConnectTimeout   Duration     `json:"connectTimeout"`
@@ -30,6 +35,12 @@ type Job struct {
 	// empty on first contact. A different key fails the run.
 	HostKey string `json:"hostKey,omitempty"`
 }
+
+// Protocols a job can use.
+const (
+	ProtocolSSH    = "ssh"
+	ProtocolTelnet = "telnet"
+)
 
 // Credential is one entry of the credential chain, decrypted.
 type Credential struct {

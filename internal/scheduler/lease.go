@@ -173,6 +173,21 @@ func (s *Scheduler) buildJob(ctx context.Context, r *Run) (collect.Job, string, 
 	if dev.Spec.Port != 0 {
 		job.Port = dev.Spec.Port
 	}
+	switch ap.Spec.Protocol {
+	case inventory.ProtocolTelnet:
+		if s.DisableTelnet {
+			return collect.Job{}, fmt.Sprintf("access profile %s uses Telnet, which is disabled on this controller", ap.Meta.Name), nil
+		}
+		job.Protocols = []string{collect.ProtocolTelnet}
+	case inventory.ProtocolSSHThenTelnet:
+		job.Protocols = []string{collect.ProtocolSSH, collect.ProtocolTelnet}
+		job.TelnetPort = ap.Spec.TelnetPort
+		if s.DisableTelnet {
+			job.Protocols = job.Protocols[:1]
+		}
+	default:
+		job.Protocols = []string{collect.ProtocolSSH}
+	}
 	for _, name := range ap.Spec.Credentials {
 		spec, sec, err := s.inv.CredentialSecrets(ctx, name)
 		if err != nil {

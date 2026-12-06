@@ -126,7 +126,10 @@ func (s *Server) handle(conn net.Conn) {
 			for req := range reqs {
 				_ = req.Reply(req.Type == "pty-req" || req.Type == "shell", nil)
 				if req.Type == "shell" {
-					go s.cli(ch)
+					go func() {
+						defer ch.Close()
+						s.cli(ch)
+					}()
 				}
 			}
 		}()
@@ -134,8 +137,7 @@ func (s *Server) handle(conn net.Conn) {
 }
 
 // cli emulates the command line on one session.
-func (s *Server) cli(ch ssh.Channel) {
-	defer ch.Close()
+func (s *Server) cli(ch io.ReadWriter) {
 	privileged := s.dev.EnablePassword == ""
 	paging := s.dev.Paging
 	prompt := func() string {
@@ -192,7 +194,7 @@ func (s *Server) cli(ch ssh.Channel) {
 }
 
 // write prints output, pausing at a --More-- prompt every paging lines.
-func (s *Server) write(ch ssh.Channel, lines *lineReader, out string, paging int) bool {
+func (s *Server) write(ch io.Writer, lines *lineReader, out string, paging int) bool {
 	for i, l := range strings.Split(out, "\n") {
 		if paging > 0 && i > 0 && i%paging == 0 {
 			_, _ = io.WriteString(ch, " --More-- ")
@@ -251,5 +253,109 @@ func (l *lineReader) key() (byte, bool) {
 func (l *lineReader) skipLF() {
 	if len(l.buf) > 0 && l.buf[0] == '\n' {
 		l.buf = l.buf[1:]
+	}
+}
+
+// StartTelnet runs the device as a Telnet server on 127.0.0.1 until the
+// test ends. It negotiates options like Cisco IOS, then asks for a
+// username and password (only a password when Users has one entry with an
+// empty name), allowing three attempts per connection.
+func StartTelnet(t testing.TB, dev Device) *Server {
+	t.Helper()
+	s := &Server{dev: dev}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.ln = ln
+	s.Addr = "127.0.0.1"
+	s.Port = ln.Addr().(*net.TCPAddr).Port
+	t.Cleanup(func() { _ = ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go s.telnetSession(conn)
+		}
+	}()
+	return s
+}
+
+func (s *Server) telnetSession(conn net.Conn) {
+	defer conn.Close()
+	// IAC WILL ECHO, IAC WILL SGA, IAC DO TTYPE, IAC DO NAWS
+	_, _ = conn.Write([]byte{255, 251, 1, 255, 251, 3, 255, 253, 24, 255, 253, 31})
+	tc := &telnetServerConn{c: conn}
+	if s.dev.Banner != "" {
+		_, _ = io.WriteString(tc, s.dev.Banner+"\r\n")
+	}
+	_, _ = io.WriteString(tc, "\r\nUser Access Verification\r\n")
+	lines := newLineReader(tc)
+	passwordOnly := len(s.dev.Users) == 1 && s.dev.Users[""] != ""
+	for attempt := 0; attempt < 3; attempt++ {
+		user := ""
+		if !passwordOnly {
+			_, _ = io.WriteString(tc, "\r\nUsername: ")
+			u, ok := lines.next(tc)
+			if !ok {
+				return
+			}
+			user = strings.TrimSpace(u)
+		}
+		_, _ = io.WriteString(tc, "\r\nPassword: ")
+		pw, ok := lines.next(nil)
+		if !ok {
+			return
+		}
+		if want, known := s.dev.Users[user]; known && want == strings.TrimSpace(pw) {
+			s.cli(tc)
+			return
+		}
+		_, _ = io.WriteString(tc, "\r\n% Authentication failed\r\n")
+	}
+}
+
+// telnetServerConn drops the client's Telnet commands from its input.
+type telnetServerConn struct {
+	c  net.Conn
+	sb bool // inside a subnegotiation
+	st int  // bytes still to skip after IAC
+}
+
+func (t *telnetServerConn) Write(p []byte) (int, error) { return t.c.Write(p) }
+
+func (t *telnetServerConn) Read(p []byte) (int, error) {
+	for {
+		buf := make([]byte, len(p))
+		n, err := t.c.Read(buf)
+		out := 0
+		for i := 0; i < n; i++ {
+			b := buf[i]
+			switch {
+			case t.st == 1: // byte after IAC
+				t.st = 0
+				switch b {
+				case 250:
+					t.sb = true
+				case 240:
+					t.sb = false
+				case 251, 252, 253, 254:
+					t.st = 2
+				}
+			case t.st == 2: // option byte
+				t.st = 0
+			case b == 255:
+				t.st = 1
+			case t.sb:
+			default:
+				p[out] = b
+				out++
+			}
+		}
+		if out > 0 || err != nil {
+			return out, err
+		}
 	}
 }

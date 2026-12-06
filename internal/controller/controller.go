@@ -48,6 +48,8 @@ type Config struct {
 	// CollectorConcurrency is how many devices the built-in collector backs
 	// up at once; 0 disables it, so only remote collectors do backups.
 	CollectorConcurrency int
+	// DisableTelnet refuses Telnet logins everywhere.
+	DisableTelnet bool
 }
 
 // DefaultDatabaseURL is the SQLite database inside the data directory.
@@ -181,6 +183,7 @@ func (c *Controller) Open(ctx context.Context) error {
 	}
 	c.versions = versions.New(db)
 	c.scheduler = scheduler.New(db, c.inventory, c.versions, c.log)
+	c.scheduler.DisableTelnet = c.cfg.DisableTelnet
 	c.nodes = nodes.New(db)
 	c.outputs = output.New(db, c.inventory, c.versions, filepath.Join(c.cfg.DataDir, "output"), c.log)
 	c.scheduler.OnVersion = func(ctx context.Context, run *scheduler.Run, v *versions.Version) {
