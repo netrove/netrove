@@ -65,7 +65,9 @@ type Run struct {
 	VersionID      string
 	// Changed is true when the run created a new version.
 	Changed bool
-	Steps   []collect.Step
+	// CurrentStep is the step a running backup is in, as last reported.
+	CurrentStep string
+	Steps       []collect.Step
 }
 
 // Active reports whether the run is waiting or in progress.
@@ -73,7 +75,7 @@ func (r *Run) Active() bool { return r.State == StateQueued || r.State == StateR
 
 const runCols = `id, device, backup_group, node_pool, reason, attempt, state, priority, force_save, requested_by,
 	not_before, queued_at, started_at, finished_at, collector, lease_epoch, lease_expires_at,
-	failure_class, message, credential_used, version_id, changed, steps`
+	failure_class, message, credential_used, version_id, changed, current_step, steps`
 
 func unixOrZero(s int64) time.Time {
 	if s == 0 {
@@ -95,7 +97,7 @@ func scanRun(sc interface{ Scan(...any) error }) (*Run, error) {
 	var class, steps string
 	err := sc.Scan(&r.ID, &r.Device, &r.BackupGroup, &r.NodePool, &r.Reason, &r.Attempt, &r.State, &r.Priority,
 		&r.Force, &r.RequestedBy, &notBefore, &queued, &started, &finished, &r.Collector, &r.LeaseEpoch, &expiry,
-		&class, &r.Message, &r.CredentialUsed, &r.VersionID, &r.Changed, &steps)
+		&class, &r.Message, &r.CredentialUsed, &r.VersionID, &r.Changed, &r.CurrentStep, &steps)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -203,10 +205,11 @@ func (s *Scheduler) insertRun(ctx context.Context, q queryer, r *Run) error {
 		steps = []byte("[]")
 	}
 	_, err := q.ExecContext(ctx, s.db.Rebind(`INSERT INTO runs (`+runCols+`)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		r.ID, r.Device, r.BackupGroup, r.NodePool, r.Reason, r.Attempt, r.State, r.Priority, r.Force, r.RequestedBy,
 		unixOf(r.NotBefore), unixOf(r.QueuedAt), unixOf(r.StartedAt), unixOf(r.FinishedAt), r.Collector, r.LeaseEpoch,
-		unixOf(r.LeaseExpiry), string(r.FailureClass), r.Message, r.CredentialUsed, r.VersionID, r.Changed, string(steps))
+		unixOf(r.LeaseExpiry), string(r.FailureClass), r.Message, r.CredentialUsed, r.VersionID, r.Changed,
+		r.CurrentStep, string(steps))
 	return err
 }
 

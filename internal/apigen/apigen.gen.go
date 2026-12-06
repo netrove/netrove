@@ -599,9 +599,14 @@ type Run struct {
 	Collector      *string `json:"collector,omitempty"`
 	CredentialUsed *string `json:"credentialUsed,omitempty"`
 
+	// CurrentStep The step a running backup is in, reported live by the collector.
+	CurrentStep *string `json:"currentStep,omitempty"`
+
 	// Deliveries Present on single-run responses for runs that created a version.
-	Deliveries   *[]Delivery       `json:"deliveries,omitempty"`
-	Device       string            `json:"device"`
+	Deliveries *[]Delivery `json:"deliveries,omitempty"`
+	Device     string      `json:"device"`
+
+	// DurationMs Run time; for a running backup, the time so far.
 	DurationMs   *int64            `json:"durationMs,omitempty"`
 	FailureClass *FailureClassName `json:"failureClass,omitempty"`
 	FinishedAt   *time.Time        `json:"finishedAt,omitempty"`

@@ -31,7 +31,9 @@ CREATE TABLE runs (
 	-- The version this run created or confirmed, if it succeeded.
 	version_id VARCHAR(32) NOT NULL,
 	changed BOOLEAN NOT NULL,
-	-- JSON array of timed steps.
+	-- The step a running backup is in, reported live by the collector.
+	current_step VARCHAR(255) NOT NULL,
+	-- JSON array of timed steps, updated live while running.
 	steps MEDIUMTEXT NOT NULL
 );
 

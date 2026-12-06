@@ -164,7 +164,8 @@ func TestEndToEndWithLocalCollector(t *testing.T) {
 		if n, err := e.s.PlanDue(ctx); err != nil || n != 1 {
 			t.Fatalf("PlanDue = %d, %v", n, err)
 		}
-		lc := &LocalCollector{Scheduler: e.s, Name: "builtin", Pools: []string{"default"}, Concurrency: 4, PollInterval: 20 * time.Millisecond}
+		lc := e.s.LocalWorker("builtin", []string{"default"}, 4)
+		lc.PollInterval = 20 * time.Millisecond
 		go func() { _ = lc.Run(ctx) }()
 
 		first := waitFinished(t, e.s, "core-sw01", 1)
@@ -235,7 +236,7 @@ func (e *env) claimOne(t *testing.T, fn func(context.Context, collect.Job) *coll
 		t.Fatalf("Claim = %d leases, %v", len(leases), err)
 	}
 	l := leases[0]
-	r, err := e.s.Complete(ctx, l.Run.ID, l.Epoch, fn(ctx, l.Job))
+	r, err := e.s.Complete(ctx, "test", l.Run.ID, l.Epoch, fn(ctx, l.Job))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -342,21 +343,32 @@ func TestLeaseExpiryAndStaleCompletion(t *testing.T) {
 			l.Job.Credentials[0].Password != "pw-good" || l.Job.TemplateYAML == "" {
 			t.Fatalf("job: %+v", l.Job)
 		}
-		if _, err := e.s.Renew(ctx, l.Run.ID, l.Epoch); err != nil {
+		if _, err := e.s.Renew(ctx, "node-a", l.Run.ID, l.Epoch); err != nil {
 			t.Fatal(err)
+		}
+		if _, err := e.s.Renew(ctx, "intruder", l.Run.ID, l.Epoch); !errors.Is(err, ErrLeaseLost) {
+			t.Fatalf("another collector renewed the lease: %v", err)
+		}
+		prog := collect.Progress{Current: "show running-config", Steps: []collect.Step{{Name: "connect", OK: true}}}
+		if _, err := e.s.Report(ctx, "node-a", l.Run.ID, l.Epoch, prog); err != nil {
+			t.Fatal(err)
+		}
+		if r, _ := e.s.GetRun(ctx, l.Run.ID); r.CurrentStep != "show running-config" || len(r.Steps) != 1 {
+			t.Fatalf("live progress: %+v", r)
 		}
 		e.advance(DefaultLeaseTTL + time.Second)
 		if err := e.s.Reap(ctx); err != nil {
 			t.Fatal(err)
 		}
 		r, _ := e.s.GetRun(ctx, l.Run.ID)
-		if r.State != StateFailed || !strings.Contains(r.Message, "node-a stopped responding") {
+		if r.State != StateFailed || !strings.Contains(r.Message, `node-a stopped responding during step "show running-config"`) ||
+			len(r.Steps) != 1 || r.CurrentStep != "" {
 			t.Fatalf("reaped run: %+v", r)
 		}
-		if _, err := e.s.Complete(ctx, l.Run.ID, l.Epoch, failWith(failure.Unreachable)(ctx, l.Job)); !errors.Is(err, ErrLeaseLost) {
+		if _, err := e.s.Complete(ctx, "node-a", l.Run.ID, l.Epoch, failWith(failure.Unreachable)(ctx, l.Job)); !errors.Is(err, ErrLeaseLost) {
 			t.Fatalf("stale Complete: %v", err)
 		}
-		if _, err := e.s.Renew(ctx, l.Run.ID, l.Epoch); !errors.Is(err, ErrLeaseLost) {
+		if _, err := e.s.Renew(ctx, "node-a", l.Run.ID, l.Epoch); !errors.Is(err, ErrLeaseLost) {
 			t.Fatalf("stale Renew: %v", err)
 		}
 		// The reaped run is retried.
@@ -366,7 +378,7 @@ func TestLeaseExpiryAndStaleCompletion(t *testing.T) {
 			t.Fatalf("retry lease: %+v", leases)
 		}
 		// Releasing puts it back without an attempt.
-		if err := e.s.Release(ctx, leases[0].Run.ID, leases[0].Epoch); err != nil {
+		if err := e.s.Release(ctx, "node-b", leases[0].Run.ID, leases[0].Epoch); err != nil {
 			t.Fatal(err)
 		}
 		again, _ := e.s.Claim(ctx, "node-c", []string{"default"}, 1)

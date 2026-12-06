@@ -27,7 +27,7 @@ func (e *env) complete(config string) {
 	}
 	res := &collect.Result{RunID: leases[0].Run.ID, Outputs: outs, CredentialUsed: "tacacs",
 		Steps: []collect.Step{{Name: "connect", OK: true, Detail: "logged in"}}}
-	if _, err := e.sched.Complete(ctx, leases[0].Run.ID, leases[0].Epoch, res); err != nil {
+	if _, err := e.sched.Complete(ctx, "test", leases[0].Run.ID, leases[0].Epoch, res); err != nil {
 		e.t.Fatal(err)
 	}
 }

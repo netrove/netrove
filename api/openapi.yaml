@@ -927,6 +927,9 @@ paths:
       operationId: getRun
       tags: [backups]
       summary: Get a run with its step-by-step trace and deliveries.
+      description: |
+        While the run is in progress, steps lists the steps finished so far
+        and currentStep the one in progress; poll to follow it live.
       responses:
         "200":
           description: Found.
@@ -1112,8 +1115,12 @@ components:
         durationMs:
           type: integer
           format: int64
+          description: Run time; for a running backup, the time so far.
         collector:
           type: string
+        currentStep:
+          type: string
+          description: The step a running backup is in, reported live by the collector.
         failureClass:
           $ref: "#/components/schemas/FailureClassName"
         advice:

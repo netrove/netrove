@@ -236,7 +236,7 @@ func (c *Controller) StartBackground(ctx context.Context) (stop func()) {
 	wg.Go(func() { _ = c.scheduler.Run(ctx) })
 	wg.Go(func() { _ = c.outputs.Run(ctx) })
 	if n := c.cfg.CollectorConcurrency; n > 0 {
-		lc := &scheduler.LocalCollector{Scheduler: c.scheduler, Name: "builtin", Pools: []string{"default"}, Concurrency: n}
+		lc := c.scheduler.LocalWorker("builtin", []string{"default"}, n)
 		wg.Go(func() { _ = lc.Run(ctx) })
 	}
 	var once sync.Once

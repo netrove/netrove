@@ -100,8 +100,12 @@ func (s *Server) toRun(ctx context.Context, r *scheduler.Run, withDeliveries boo
 	if r.Reason == scheduler.ReasonRetry && r.State == scheduler.StateQueued {
 		out.NotBefore = optTime(r.NotBefore)
 	}
-	if !r.StartedAt.IsZero() && !r.FinishedAt.IsZero() {
+	switch {
+	case !r.StartedAt.IsZero() && !r.FinishedAt.IsZero():
 		out.DurationMs = ptr(r.FinishedAt.Sub(r.StartedAt).Milliseconds())
+	case r.State == scheduler.StateRunning && !r.StartedAt.IsZero():
+		out.DurationMs = ptr(time.Since(r.StartedAt).Milliseconds())
+		out.CurrentStep = optString(r.CurrentStep)
 	}
 	if r.FailureClass != "" {
 		c := apigen.FailureClassName(r.FailureClass)

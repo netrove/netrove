@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -12,12 +13,13 @@ import (
 	"github.com/netrove/netrove/internal/failure"
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/versions"
+	"github.com/netrove/netrove/internal/worker"
 )
 
 // ErrLeaseLost is returned when a collector renews or completes a run it no
 // longer holds, because the lease expired and the run was reaped or claimed
 // again.
-var ErrLeaseLost = errors.New("the lease on this run was lost; it was reaped or claimed by another collector")
+var ErrLeaseLost = worker.ErrLeaseLost
 
 // Lease is a claimed run with the job to execute.
 type Lease struct {
@@ -189,12 +191,36 @@ func (s *Scheduler) buildJob(ctx context.Context, r *Run) (collect.Job, string, 
 }
 
 // Renew extends a lease. It returns ErrLeaseLost if the collector no
-// longer holds the run.
-func (s *Scheduler) Renew(ctx context.Context, runID string, epoch int64) (time.Time, error) {
+// longer holds the run, or never did.
+func (s *Scheduler) Renew(ctx context.Context, collector, runID string, epoch int64) (time.Time, error) {
 	expires := s.now().Add(s.LeaseTTL)
 	res, err := s.db.ExecContext(ctx, s.db.Rebind(
-		"UPDATE runs SET lease_expires_at = ? WHERE id = ? AND state = 'running' AND lease_epoch = ?"),
-		expires.Unix(), runID, epoch)
+		"UPDATE runs SET lease_expires_at = ? WHERE id = ? AND state = 'running' AND lease_epoch = ? AND collector = ?"),
+		expires.Unix(), runID, epoch, collector)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return time.Time{}, ErrLeaseLost
+	}
+	return expires, nil
+}
+
+// Report records a running backup's progress and extends its lease.
+func (s *Scheduler) Report(ctx context.Context, collector, runID string, epoch int64, p collect.Progress) (time.Time, error) {
+	expires := s.now().Add(s.LeaseTTL)
+	steps := p.Steps
+	if steps == nil {
+		steps = []collect.Step{}
+	}
+	stepsJSON, _ := json.Marshal(steps)
+	current := p.Current
+	if len(current) > 255 {
+		current = current[:255]
+	}
+	res, err := s.db.ExecContext(ctx, s.db.Rebind(`UPDATE runs SET lease_expires_at = ?, current_step = ?, steps = ?
+		WHERE id = ? AND state = 'running' AND lease_epoch = ? AND collector = ?`),
+		expires.Unix(), current, string(stepsJSON), runID, epoch, collector)
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -206,9 +232,10 @@ func (s *Scheduler) Renew(ctx context.Context, runID string, epoch int64) (time.
 
 // Release gives a claimed run back to the queue without counting an
 // attempt, for a collector that is shutting down.
-func (s *Scheduler) Release(ctx context.Context, runID string, epoch int64) error {
+func (s *Scheduler) Release(ctx context.Context, collector, runID string, epoch int64) error {
 	res, err := s.db.ExecContext(ctx, s.db.Rebind(`UPDATE runs SET state = 'queued', collector = '',
-		started_at = 0, lease_expires_at = 0 WHERE id = ? AND state = 'running' AND lease_epoch = ?`), runID, epoch)
+		started_at = 0, lease_expires_at = 0, current_step = '', steps = '[]' WHERE id = ? AND state = 'running' AND lease_epoch = ? AND collector = ?`),
+		runID, epoch, collector)
 	if err != nil {
 		return err
 	}
@@ -232,12 +259,12 @@ type outcome struct {
 // Complete records a collector's result: it renders and validates the
 // configuration, stores a version, and schedules a retry or opens the
 // circuit breaker on failure.
-func (s *Scheduler) Complete(ctx context.Context, runID string, epoch int64, res *collect.Result) (*Run, error) {
+func (s *Scheduler) Complete(ctx context.Context, collector, runID string, epoch int64, res *collect.Result) (*Run, error) {
 	r, err := s.GetRun(ctx, runID)
 	if err != nil {
 		return nil, err
 	}
-	if r.State != StateRunning || r.LeaseEpoch != epoch {
+	if r.State != StateRunning || r.LeaseEpoch != epoch || r.Collector != collector {
 		return nil, ErrLeaseLost
 	}
 	out := s.evaluate(ctx, r, res)
@@ -250,8 +277,15 @@ func (s *Scheduler) Complete(ctx context.Context, runID string, epoch int64, res
 	return s.GetRun(ctx, runID)
 }
 
-// evaluate turns a collector result into an outcome.
-func (s *Scheduler) evaluate(ctx context.Context, r *Run, res *collect.Result) outcome {
+// evaluate turns a collector result into an outcome. A panic while
+// rendering or storing fails only this run.
+func (s *Scheduler) evaluate(ctx context.Context, r *Run, res *collect.Result) (out outcome) {
+	defer func() {
+		if p := recover(); p != nil {
+			s.log.Error("panic while processing a backup result", "run", r.ID, "device", r.Device, "panic", p, "stack", string(debug.Stack()))
+			out = outcome{state: StateFailed, class: failure.Internal, message: fmt.Sprintf("internal error while processing the result: %v", p)}
+		}
+	}()
 	if res == nil {
 		return outcome{state: StateFailed, class: failure.Internal, message: "the collector returned no result"}
 	}
@@ -302,6 +336,9 @@ func (s *Scheduler) finish(ctx context.Context, r *Run, epoch int64, out outcome
 	now := s.now()
 	g, gerr := s.inv.GetBackupGroup(ctx, r.BackupGroup)
 	steps := []collect.Step{}
+	if res == nil && r.Steps != nil {
+		steps = r.Steps // keep what was reported live, e.g. for a reaped run
+	}
 	credUsed, hostKey := "", ""
 	if res != nil {
 		if res.Steps != nil {
@@ -329,7 +366,7 @@ func (s *Scheduler) finish(ctx context.Context, r *Run, epoch int64, out outcome
 
 	err := s.db.InTx(ctx, func(tx *sqlTx) error {
 		res, err := tx.ExecContext(ctx, s.db.Rebind(`UPDATE runs SET state = ?, finished_at = ?, failure_class = ?,
-			message = ?, credential_used = ?, version_id = ?, changed = ?, steps = ?, lease_expires_at = 0
+			message = ?, credential_used = ?, version_id = ?, changed = ?, steps = ?, lease_expires_at = 0, current_step = ''
 			WHERE id = ? AND state = 'running' AND lease_epoch = ?`),
 			out.state, now.Unix(), string(out.class), out.message, credUsed, versionID, out.changed, string(stepsJSON),
 			r.ID, epoch)
@@ -416,11 +453,18 @@ func (s *Scheduler) Reap(ctx context.Context) error {
 	for _, r := range expired {
 		out := outcome{
 			state: StateFailed, class: failure.Internal, retryable: &yes,
-			message: fmt.Sprintf("collector %s stopped responding and its lease expired; the backup will be retried", r.Collector),
+			message: fmt.Sprintf("collector %s stopped responding%s and its lease expired; the backup will be retried", r.Collector, during(r.CurrentStep)),
 		}
 		if err := s.finish(ctx, r, r.LeaseEpoch, out, nil); err != nil && !errors.Is(err, ErrLeaseLost) {
 			return err
 		}
 	}
 	return nil
+}
+
+func during(step string) string {
+	if step == "" {
+		return ""
+	}
+	return fmt.Sprintf(" during step %q", step)
 }

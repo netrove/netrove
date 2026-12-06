@@ -355,6 +355,7 @@ func describeRunCmd() *Command {
 				field("Started", shortTime(m["startedAt"]))
 			}
 			field("Duration", durationMs(m["durationMs"]))
+			field("Current step", m["currentStep"])
 			field("Credential", m["credentialUsed"])
 			field("Failure class", m["failureClass"])
 			field("Result", m["message"])

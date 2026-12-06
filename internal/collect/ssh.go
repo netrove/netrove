@@ -20,16 +20,38 @@ import (
 // Run executes job over SSH and always returns a Result; failures are
 // classified in Result.FailureClass rather than returned as errors.
 func Run(ctx context.Context, job Job) *Result {
-	r := &runner{job: job, res: &Result{RunID: job.RunID, StartedAt: time.Now().UTC(), Steps: []Step{}}}
+	return RunWithProgress(ctx, job, nil)
+}
+
+// Progress is a snapshot of a run in progress.
+type Progress struct {
+	// Current is the step in progress, empty between steps.
+	Current string `json:"current,omitempty"`
+	// Steps are the steps finished so far.
+	Steps []Step `json:"steps"`
+}
+
+// RunWithProgress is Run, calling progress (when not nil) as each step
+// starts and finishes. progress must return quickly.
+func RunWithProgress(ctx context.Context, job Job, progress func(Progress)) *Result {
+	r := &runner{job: job, res: &Result{RunID: job.RunID, StartedAt: time.Now().UTC(), Steps: []Step{}}, progress: progress}
 	r.run(ctx)
 	r.res.FinishedAt = time.Now().UTC()
 	return r.res
 }
 
 type runner struct {
-	job Job
-	res *Result
-	tpl *templates.Template
+	job      Job
+	res      *Result
+	tpl      *templates.Template
+	progress func(Progress)
+}
+
+// begin reports that a step started.
+func (r *runner) begin(name string) {
+	if r.progress != nil {
+		r.progress(Progress{Current: name, Steps: append([]Step(nil), r.res.Steps...)})
+	}
 }
 
 // fail records the failure of a step.
@@ -42,6 +64,9 @@ func (r *runner) fail(class failure.Class, format string, args ...any) {
 
 func (r *runner) step(name string, start time.Time, ok bool, detail string) {
 	r.res.Steps = append(r.res.Steps, Step{Name: name, Duration: Duration(time.Since(start)), OK: ok, Detail: detail})
+	if r.progress != nil {
+		r.progress(Progress{Steps: append([]Step(nil), r.res.Steps...)})
+	}
 }
 
 func (r *runner) run(ctx context.Context) {
@@ -81,6 +106,7 @@ func (r *runner) connect(ctx context.Context) (*ssh.Client, Credential) {
 	addr := net.JoinHostPort(r.job.Address, strconv.Itoa(r.job.Port))
 
 	start := time.Now()
+	r.begin("connect")
 	var authFailures []string
 	for _, cred := range r.job.Credentials {
 		conn, err := (&net.Dialer{Timeout: connectTimeout}).DialContext(ctx, "tcp", addr)
@@ -212,6 +238,7 @@ func classifyHandshake(err error) (failure.Class, string) {
 func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential) {
 	_, cmdTimeout := r.timeouts()
 	start := time.Now()
+	r.begin("open shell")
 	sess, err := client.NewSession()
 	if err != nil {
 		r.step("open shell", start, false, err.Error())
@@ -258,6 +285,7 @@ func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential)
 
 	for _, cmd := range r.tpl.Spec.Setup {
 		start := time.Now()
+		r.begin(cmd)
 		if err := term.send(cmd); err != nil {
 			r.fail(failure.Unreachable, "the connection dropped: %v", err)
 			return
@@ -273,6 +301,7 @@ func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential)
 	outputs := make([]string, 0, len(r.tpl.Spec.Commands))
 	for _, cmd := range r.tpl.Spec.Commands {
 		start := time.Now()
+		r.begin(cmd.Run)
 		if err := term.send(cmd.Run); err != nil {
 			r.fail(failure.Unreachable, "the connection dropped: %v", err)
 			return
@@ -299,6 +328,7 @@ func (r *runner) shell(ctx context.Context, client *ssh.Client, cred Credential)
 
 func (r *runner) enable(ctx context.Context, term *terminal, cred Credential, timeout time.Duration) bool {
 	start := time.Now()
+	r.begin("enable")
 	prompt := r.tpl.Prompt()
 	if err := term.send(r.tpl.Spec.Enable.Send); err != nil {
 		r.fail(failure.Unreachable, "the connection dropped: %v", err)

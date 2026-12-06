@@ -597,9 +597,14 @@ type Run struct {
 	Collector      *string `json:"collector,omitempty"`
 	CredentialUsed *string `json:"credentialUsed,omitempty"`
 
+	// CurrentStep The step a running backup is in, reported live by the collector.
+	CurrentStep *string `json:"currentStep,omitempty"`
+
 	// Deliveries Present on single-run responses for runs that created a version.
-	Deliveries   *[]Delivery       `json:"deliveries,omitempty"`
-	Device       string            `json:"device"`
+	Deliveries *[]Delivery `json:"deliveries,omitempty"`
+	Device     string      `json:"device"`
+
+	// DurationMs Run time; for a running backup, the time so far.
 	DurationMs   *int64            `json:"durationMs,omitempty"`
 	FailureClass *FailureClassName `json:"failureClass,omitempty"`
 	FinishedAt   *time.Time        `json:"finishedAt,omitempty"`
@@ -1331,6 +1336,9 @@ type ClientInterface interface {
 	ListRuns(ctx context.Context, params *ListRunsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetRun Get a run with its step-by-step trace and deliveries.
+	//
+	// While the run is in progress, steps lists the steps finished so far
+	// and currentStep the one in progress; poll to follow it live.
 	//
 	// Corresponds with GET /runs/{id} (the `GetRun` operationId).
 	GetRun(ctx context.Context, id ID, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2265,6 +2273,9 @@ func (c *Client) ListRuns(ctx context.Context, params *ListRunsParams, reqEditor
 }
 
 // GetRun Get a run with its step-by-step trace and deliveries.
+//
+// While the run is in progress, steps lists the steps finished so far
+// and currentStep the one in progress; poll to follow it live.
 //
 // Corresponds with GET /runs/{id} (the `GetRun` operationId).
 func (c *Client) GetRun(ctx context.Context, id ID, reqEditors ...RequestEditorFn) (*http.Response, error) {
@@ -4927,6 +4938,9 @@ type ClientWithResponsesInterface interface {
 	ListRunsWithResponse(ctx context.Context, params *ListRunsParams, reqEditors ...RequestEditorFn) (*ListRunsResponse, error)
 
 	// GetRunWithResponse Get a run with its step-by-step trace and deliveries.
+	//
+	// While the run is in progress, steps lists the steps finished so far
+	// and currentStep the one in progress; poll to follow it live.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
@@ -8134,6 +8148,9 @@ func (c *ClientWithResponses) ListRunsWithResponse(ctx context.Context, params *
 }
 
 // GetRunWithResponse Get a run with its step-by-step trace and deliveries.
+//
+// While the run is in progress, steps lists the steps finished so far
+// and currentStep the one in progress; poll to follow it live.
 //
 // Returns a wrapper object for the known response body format(s).
 //
