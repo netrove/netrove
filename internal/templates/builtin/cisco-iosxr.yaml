@@ -1,0 +1,39 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: cisco-iosxr
+  description: Cisco routers running IOS XR
+spec:
+  vendor: Cisco
+  platforms: [IOS XR]
+  prompt: '(?m)^(RP/\d+/[\w/]+:)?[\w.@()/:+-]+#\s?$'
+  setup:
+    - terminal length 0
+    - terminal width 0
+  commands:
+    - run: show version
+      comment: true
+      filters:
+        - dropLines:
+            - 'uptime is'
+            - '^System uptime'
+    - run: show inventory
+      comment: true
+    - run: show running-config
+      filters:
+        - dropUntil: '^(!! IOS XR|Building configuration)'
+        - dropLines:
+            - '^Building configuration'
+            - '^!! Last configuration change'
+            - '^\w{3} \w{3}\s+\d+ \d+:\d+:\d+\.\d+ \w+$'
+        - maskSecrets:
+            preset: cisco
+  errors:
+    - match: '% Invalid input detected'
+      class: COMMAND_REJECTED
+    - match: '(?i)% ?(Permission denied|Authorization failed)'
+      class: AUTHZ_DENIED
+  exit: exit
+  checks:
+    minBytes: 100
+    mustMatch: '^end$'

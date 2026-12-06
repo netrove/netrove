@@ -462,6 +462,9 @@ components:
           description: JSON path of the offending field, e.g. spec.port.
         message:
           type: string
+        line:
+          type: integer
+          description: Line in the submitted YAML, when the input was YAML.
     Problem:
       type: object
       description: RFC 9457 Problem Details.

@@ -1,0 +1,50 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: cisco-ios
+  description: Cisco IOS and IOS-XE routers and switches
+spec:
+  vendor: Cisco
+  platforms: [IOS, IOS-XE]
+  prompt: '(?m)^[\w.@()/:+-]+[#>]\s?$'
+  enable:
+    when: '>\s?$'
+    send: enable
+    expect: '[Pp]assword:\s?$'
+  setup:
+    - terminal length 0
+    - terminal width 0
+  commands:
+    - run: show version
+      comment: true
+      filters:
+        - dropAfter: '^Configuration register'
+        - dropLines:
+            - 'uptime is'
+            - '^System returned to ROM'
+            - '^System restarted at'
+            - '^System image file is'
+            - '^Configuration register'
+    - run: show inventory
+      comment: true
+    - run: show running-config
+      filters:
+        - dropUntil: '^(version |!|Current configuration)'
+        - dropLines:
+            - '^Building configuration'
+            - '^Current configuration'
+            - '^! Last configuration change'
+            - '^! NVRAM config last updated'
+            - '^! No configuration change since last restart'
+            - '^ntp clock-period'
+        - maskSecrets:
+            preset: cisco
+  errors:
+    - match: '% Invalid input detected'
+      class: COMMAND_REJECTED
+    - match: '(?i)% ?Authorization failed|Command authorization failed'
+      class: AUTHZ_DENIED
+  exit: exit
+  checks:
+    minBytes: 100
+    mustMatch: '^end$'

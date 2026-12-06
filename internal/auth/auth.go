@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/netrove/netrove/internal/store"
+	"github.com/netrove/netrove/internal/validate"
 )
 
 // Role is a built-in role. Higher roles include everything lower roles can do.
@@ -86,33 +87,6 @@ var (
 	ErrExists             = errors.New("already exists")
 	ErrLastAdmin          = errors.New("cannot remove or demote the last enabled admin")
 )
-
-// ValidationError lists every problem with an input at once.
-type ValidationError struct {
-	Fields []FieldError
-}
-
-// FieldError is one invalid field.
-type FieldError struct {
-	Field, Message string
-}
-
-func (e *ValidationError) Error() string {
-	var parts []string
-	for _, f := range e.Fields {
-		parts = append(parts, f.Field+": "+f.Message)
-	}
-	return "invalid input: " + strings.Join(parts, "; ")
-}
-
-func (e *ValidationError) add(field, msg string) { e.Fields = append(e.Fields, FieldError{field, msg}) }
-
-func (e *ValidationError) orNil() error {
-	if len(e.Fields) == 0 {
-		return nil
-	}
-	return e
-}
 
 const (
 	// SessionTTL is how long a login lasts.
@@ -230,17 +204,17 @@ func (s *Service) CompleteSetup(ctx context.Context, code, username, password st
 }
 
 func validateNewUser(username, password string, role Role) error {
-	v := &ValidationError{}
+	v := &validate.Errors{}
 	if !usernameRE.MatchString(username) {
-		v.add("username", "use 1 to 64 lowercase letters, digits, '.', '_', '-' or '@', starting with a letter or digit")
+		v.Add("username", "use 1 to 64 lowercase letters, digits, '.', '_', '-' or '@', starting with a letter or digit")
 	}
 	if len(password) < MinPasswordLength {
-		v.add("password", fmt.Sprintf("use at least %d characters", MinPasswordLength))
+		v.Add("password", "use at least %d characters", MinPasswordLength)
 	}
 	if !role.Valid() {
-		v.add("role", "use viewer, operator or admin")
+		v.Add("role", "use viewer, operator or admin")
 	}
-	return v.orNil()
+	return v.Err()
 }
 
 type execer interface {
@@ -344,12 +318,12 @@ func (s *Service) UpdateUser(ctx context.Context, actor Principal, username stri
 		if !isAdmin && (!self || upd.Role != nil || upd.Disabled != nil) {
 			return ErrForbidden
 		}
-		v := &ValidationError{}
+		v := &validate.Errors{}
 		if upd.Role != nil && !upd.Role.Valid() {
-			v.add("role", "use viewer, operator or admin")
+			v.Add("role", "use viewer, operator or admin")
 		}
 		if upd.Password != nil && len(*upd.Password) < MinPasswordLength {
-			v.add("password", fmt.Sprintf("use at least %d characters", MinPasswordLength))
+			v.Add("password", "use at least %d characters", MinPasswordLength)
 		}
 		if upd.Password != nil && self {
 			var hash string
@@ -361,10 +335,10 @@ func (s *Service) UpdateUser(ctx context.Context, actor Principal, username stri
 				ok, _ = CheckPassword(hash, *upd.CurrentPassword)
 			}
 			if !ok {
-				v.add("currentPassword", "give your current password to change it")
+				v.Add("currentPassword", "give your current password to change it")
 			}
 		}
-		if err := v.orNil(); err != nil {
+		if err := v.Err(); err != nil {
 			return err
 		}
 		demoting := (upd.Role != nil && *upd.Role != Admin) || (upd.Disabled != nil && *upd.Disabled)
@@ -558,15 +532,15 @@ func (s *Service) Revoke(ctx context.Context, userID, id string) error {
 
 // CreateAPIToken creates a long-lived API token for the user.
 func (s *Service) CreateAPIToken(ctx context.Context, userID, name string, expiresInDays int) (string, Token, error) {
-	v := &ValidationError{}
+	v := &validate.Errors{}
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 200 {
-		v.add("name", "give the token a name of 1 to 200 characters, such as where it is used")
+		v.Add("name", "give the token a name of 1 to 200 characters, such as where it is used")
 	}
 	if expiresInDays < 0 {
-		v.add("expiresInDays", "use a positive number of days, or omit it")
+		v.Add("expiresInDays", "use a positive number of days, or omit it")
 	}
-	if err := v.orNil(); err != nil {
+	if err := v.Err(); err != nil {
 		return "", Token{}, err
 	}
 	var exp *time.Time

@@ -9,6 +9,7 @@ import (
 
 	"github.com/netrove/netrove/internal/apigen"
 	"github.com/netrove/netrove/internal/auth"
+	"github.com/netrove/netrove/internal/validate"
 )
 
 // problem is an RFC 9457 response before encoding.
@@ -29,11 +30,16 @@ func toProblem(err error) problem {
 	if errors.As(err, &p) {
 		return p
 	}
-	var v *auth.ValidationError
+	var v *validate.Errors
 	if errors.As(err, &v) {
 		p := problem{status: http.StatusUnprocessableEntity, title: "Invalid input", detail: "fix the fields listed in errors and try again"}
 		for _, f := range v.Fields {
-			p.fields = append(p.fields, apigen.FieldError{Field: f.Field, Message: f.Message})
+			fe := apigen.FieldError{Field: f.Field, Message: f.Message}
+			if f.Line > 0 {
+				line := f.Line
+				fe.Line = &line
+			}
+			p.fields = append(p.fields, fe)
 		}
 		return p
 	}

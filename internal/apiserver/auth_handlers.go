@@ -8,6 +8,7 @@ import (
 
 	"github.com/netrove/netrove/internal/apigen"
 	"github.com/netrove/netrove/internal/auth"
+	"github.com/netrove/netrove/internal/validate"
 )
 
 func toAPIUser(u auth.User) apigen.User {
@@ -147,7 +148,7 @@ func (s *Server) CreateToken(ctx context.Context, r apigen.CreateTokenRequestObj
 	if r.Body.ExpiresInDays != nil {
 		days = *r.Body.ExpiresInDays
 		if days <= 0 {
-			return nil, &auth.ValidationError{Fields: []auth.FieldError{{Field: "expiresInDays", Message: "use a positive number of days, or omit it"}}}
+			return nil, &validate.Errors{Fields: []validate.FieldError{{Field: "expiresInDays", Message: "use a positive number of days, or omit it"}}}
 		}
 	}
 	secret, t, err := s.Auth.CreateAPIToken(ctx, mustPrincipal(ctx).User.ID, r.Body.Name, days)

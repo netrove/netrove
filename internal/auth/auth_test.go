@@ -9,6 +9,7 @@ import (
 
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/store/storetest"
+	"github.com/netrove/netrove/internal/validate"
 )
 
 const goodPassword = "correct horse battery"
@@ -48,7 +49,7 @@ func TestSetupLoginAndTokens(t *testing.T) {
 			t.Fatalf("wrong code: err = %v", err)
 		}
 		_, _, _, err = s.CompleteSetup(ctx, strings.ToLower(code), "Admin", "short")
-		var v *ValidationError
+		var v *validate.Errors
 		if !errors.As(err, &v) || v.Fields[0].Field != "password" {
 			t.Fatalf("short password: err = %v", err)
 		}
@@ -143,7 +144,7 @@ func TestUserManagement(t *testing.T) {
 		if _, err := s.CreateUser(ctx, "viewer", goodPassword, Viewer); !errors.Is(err, ErrExists) {
 			t.Fatalf("duplicate user: %v", err)
 		}
-		var v *ValidationError
+		var v *validate.Errors
 		if _, err := s.CreateUser(ctx, "Bad Name", "x", "root"); !errors.As(err, &v) || len(v.Fields) != 3 {
 			t.Fatalf("want all three field errors at once, got %v", err)
 		}

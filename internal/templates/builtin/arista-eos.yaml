@@ -1,0 +1,43 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: arista-eos
+  description: Arista switches running EOS
+spec:
+  vendor: Arista
+  platforms: [EOS]
+  prompt: '(?m)^[\w.@()/:+-]+(\(s\d+\))?(\(config[\w-]*\))?[#>]\s?$'
+  enable:
+    when: '>\s?$'
+    send: enable
+    expect: '[Pp]assword:\s?$'
+  setup:
+    - terminal length 0
+    - terminal width 32767
+  commands:
+    - run: show version
+      comment: true
+      filters:
+        - dropLines:
+            - '^Uptime:'
+            - '^Free memory:'
+    - run: show inventory
+      comment: true
+    - run: show running-config
+      filters:
+        - dropUntil: '^! (Command:|device:)'
+        - dropLines:
+            - '^! Command: show running-config'
+            - '^! Time:'
+            - '^! Startup-config last modified at'
+        - maskSecrets:
+            preset: cisco
+  errors:
+    - match: '% Invalid input'
+      class: COMMAND_REJECTED
+    - match: '(?i)% ?Authorization denied'
+      class: AUTHZ_DENIED
+  exit: exit
+  checks:
+    minBytes: 100
+    mustMatch: '^end$'

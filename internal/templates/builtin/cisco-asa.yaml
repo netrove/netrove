@@ -1,0 +1,45 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: cisco-asa
+  description: Cisco ASA firewalls, and FTD in its ASA-compatible CLI
+spec:
+  vendor: Cisco
+  platforms: [ASA]
+  prompt: '(?m)^[\w.@()/:+-]+(/[\w-]+)?[#>]\s?$'
+  enable:
+    when: '>\s?$'
+    send: enable
+    expect: '[Pp]assword:\s?$'
+  setup:
+    - terminal pager 0
+  commands:
+    - run: show version
+      comment: true
+      filters:
+        - dropLines:
+            - '\bup \d+'
+            - '^Configuration last modified'
+            - '^Start-up time'
+            - 'failover cluster up'
+    - run: show inventory
+      comment: true
+    - run: more system:running-config
+      filters:
+        - dropUntil: '^(: Saved|ASA Version|: Serial Number)'
+        - dropLines:
+            - '^: Written by'
+            - '^: Saved'
+            - '^Cryptochecksum:'
+            - '^: end$'
+        - maskSecrets:
+            preset: asa
+  errors:
+    - match: '(?i)ERROR: % Invalid input detected'
+      class: COMMAND_REJECTED
+    - match: '(?i)Command authorization failed'
+      class: AUTHZ_DENIED
+  exit: exit
+  checks:
+    minBytes: 100
+    mustMatch: '^(ASA Version|hostname )'

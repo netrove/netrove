@@ -1,0 +1,29 @@
+Building configuration...
+
+Current configuration : 1234 bytes
+!
+! Last configuration change at 10:01:02 UTC Mon Dec 1 2026 by admin
+! NVRAM config last updated at 10:01:05 UTC Mon Dec 1 2026 by admin
+!
+version 17.9
+service timestamps debug datetime msec
+hostname core-sw01
+!
+enable secret 9 $9$abcdefghijkl$mnopqrstuvwxyz0123456789
+username netops privilege 15 secret 9 $9$zzzzzzzzzzzz$yyyyyyyyyyyy
+!
+interface GigabitEthernet1/0/1
+ description uplink
+ ip address 10.0.0.1 255.255.255.0
+!
+snmp-server community public RO
+snmp-server community s3cr3t RW
+tacacs server ISE
+ address ipv4 10.9.9.9
+ key 7 0822455D0A16
+ntp clock-period 17179738
+!
+line vty 0 4
+ password 7 045802150C2E
+!
+end

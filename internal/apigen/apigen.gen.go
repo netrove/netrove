@@ -39,7 +39,10 @@ func (e Role) Valid() bool {
 // FieldError defines model for FieldError.
 type FieldError struct {
 	// Field JSON path of the offending field, e.g. spec.port.
-	Field   string `json:"field"`
+	Field string `json:"field"`
+
+	// Line Line in the submitted YAML, when the input was YAML.
+	Line    *int   `json:"line,omitempty"`
 	Message string `json:"message"`
 }
 

@@ -1,0 +1,40 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: cisco-nxos
+  description: Cisco Nexus switches running NX-OS
+spec:
+  vendor: Cisco
+  platforms: [NX-OS]
+  prompt: '(?m)^[\w.@()/:+-]+(\(config[\w-]*\))?#\s?$'
+  setup:
+    - terminal length 0
+    - terminal width 511
+  commands:
+    - run: show version
+      comment: true
+      filters:
+        - dropLines:
+            - 'uptime is'
+            - '^\s*Last reset'
+            - '^\s*Kernel uptime'
+            - '(?i)^\s*bios compile time'
+    - run: show inventory
+      comment: true
+    - run: show running-config
+      filters:
+        - dropUntil: '^(!Command|!Running|version )'
+        - dropLines:
+            - '^!Time:'
+            - '^!Running configuration last done at'
+        - maskSecrets:
+            preset: cisco
+  errors:
+    - match: '% Invalid (command|input)'
+      class: COMMAND_REJECTED
+    - match: '(?i)% ?Permission denied|not authorized'
+      class: AUTHZ_DENIED
+  exit: exit
+  checks:
+    minBytes: 100
+    mustMatch: '^(version |feature |hostname )'
