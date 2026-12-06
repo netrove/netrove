@@ -345,6 +345,9 @@ func (s *OutputGroupSpec) validate(v *validate.Errors) {
 		default:
 			v.Add(p+".git.layout", "use flat, single-repo-groups or repo-per-group")
 		}
+		if g.Layout == LayoutRepoPerGroup && g.Remote != "" && !strings.Contains(g.Remote, "{group}") {
+			v.Add(p+".git.remote", "with the repo-per-group layout each group is its own repository; put {group} in the remote URL, e.g. git@github.com:acme/{group}.git")
+		}
 		if g.RemoteCredential != "" && g.Remote == "" {
 			v.Add(p+".git.remoteCredential", "set remote too, or remove remoteCredential")
 		}

@@ -21,6 +21,7 @@ import (
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/buildinfo"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/output"
 	"github.com/netrove/netrove/internal/scheduler"
 	"github.com/netrove/netrove/internal/secrets"
 	"github.com/netrove/netrove/internal/store"
@@ -61,6 +62,7 @@ type Controller struct {
 	inventory  *inventory.Service
 	versions   *versions.Store
 	scheduler  *scheduler.Scheduler
+	outputs    *output.Service
 	instanceID string
 	setupCode  string
 	ready      atomic.Bool
@@ -161,6 +163,12 @@ func (c *Controller) Open(ctx context.Context) error {
 	}
 	c.versions = versions.New(db)
 	c.scheduler = scheduler.New(db, c.inventory, c.versions, c.log)
+	c.outputs = output.New(db, c.inventory, c.versions, filepath.Join(c.cfg.DataDir, "output"), c.log)
+	c.scheduler.OnVersion = func(ctx context.Context, run *scheduler.Run, v *versions.Version) {
+		if err := c.outputs.Enqueue(ctx, run.Device, v); err != nil {
+			c.log.Error("could not queue a version for its outputs", "device", run.Device, "version", v.Number, "err", err)
+		}
+	}
 	c.db = db
 	return nil
 }
@@ -271,6 +279,7 @@ func (c *Controller) Run(ctx context.Context) error {
 	defer bg.Wait()
 	defer stopBackground()
 	bg.Go(func() { _ = c.scheduler.Run(bgCtx) })
+	bg.Go(func() { _ = c.outputs.Run(bgCtx) })
 	if n := c.cfg.CollectorConcurrency; n > 0 {
 		lc := &scheduler.LocalCollector{Scheduler: c.scheduler, Name: "builtin", Pools: []string{"default"}, Concurrency: n}
 		bg.Go(func() { _ = lc.Run(bgCtx) })
