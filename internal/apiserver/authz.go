@@ -11,8 +11,9 @@ import (
 
 // access is who may call an operation.
 type access struct {
-	public bool      // no authentication needed
-	role   auth.Role // minimum role otherwise
+	public    bool      // no authentication needed
+	collector bool      // a collector token is required instead of a user
+	role      auth.Role // minimum role otherwise
 }
 
 // operationAccess lists every operation. An operation missing from this map
@@ -52,6 +53,15 @@ var operationAccess = map[string]access{
 	"ListRuns":            {role: auth.Viewer},
 	"GetRun":              {role: auth.Viewer},
 	"GetRunLog":           {role: auth.Viewer},
+	"CreateJoinToken":     {role: auth.Admin},
+	"ListCollectors":      {role: auth.Viewer},
+	"DeleteCollector":     {role: auth.Admin},
+	"RegisterCollector":   {public: true}, // the join token is checked by the handler
+	"CollectorClaim":      {collector: true},
+	"CollectorRenew":      {collector: true},
+	"CollectorProgress":   {collector: true},
+	"CollectorComplete":   {collector: true},
+	"CollectorRelease":    {collector: true},
 	"ListFailureClasses":  {role: auth.Viewer},
 
 	// Credentials, connection settings, schedules and outputs are admin
@@ -95,6 +105,13 @@ func (s *Server) authorize(next apigen.StrictHandlerFunc, operationID string) ap
 		}
 		if a.public {
 			return next(ctx, w, r, req)
+		}
+		if a.collector {
+			c, err := s.authenticateCollector(ctx, r)
+			if err != nil {
+				return nil, err
+			}
+			return next(context.WithValue(ctx, collectorKey, c), w, r, req)
 		}
 		p, ok := PrincipalFrom(ctx)
 		if !ok {

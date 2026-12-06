@@ -185,19 +185,19 @@ func (e RunLogLineLevel) Valid() bool {
 
 // Defines values for RunLogLineSource.
 const (
-	Collector  RunLogLineSource = "collector"
-	Controller RunLogLineSource = "controller"
-	Output     RunLogLineSource = "output"
+	RunLogLineSourceCollector  RunLogLineSource = "collector"
+	RunLogLineSourceController RunLogLineSource = "controller"
+	RunLogLineSourceOutput     RunLogLineSource = "output"
 )
 
 // Valid indicates whether the value is a known member of the RunLogLineSource enum.
 func (e RunLogLineSource) Valid() bool {
 	switch e {
-	case Collector:
+	case RunLogLineSourceCollector:
 		return true
-	case Controller:
+	case RunLogLineSourceController:
 		return true
-	case Output:
+	case RunLogLineSourceOutput:
 		return true
 	default:
 		return false
@@ -348,6 +348,55 @@ type BreakerPolicy struct {
 
 	// OpenFor How long to wait before one probe run.
 	OpenFor *string `json:"openFor,omitempty"`
+}
+
+// ClaimRequest defines model for ClaimRequest.
+type ClaimRequest struct {
+	Max         int     `json:"max"`
+	Version     *string `json:"version,omitempty"`
+	WaitSeconds *int    `json:"waitSeconds,omitempty"`
+}
+
+// ClaimResponse defines model for ClaimResponse.
+type ClaimResponse struct {
+	// LeaseSeconds How long a lease lasts without renewal.
+	LeaseSeconds int              `json:"leaseSeconds"`
+	Leases       []CollectorLease `json:"leases"`
+}
+
+// Collector defines model for Collector.
+type Collector struct {
+	// Address The address the collector connects from.
+	Address    *string   `json:"address,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+	LastSeenAt time.Time `json:"lastSeenAt"`
+	Name       string    `json:"name"`
+	NodePool   string    `json:"nodePool"`
+
+	// Online Seen within the last minute.
+	Online      bool    `json:"online"`
+	RunningRuns *int    `json:"runningRuns,omitempty"`
+	Version     *string `json:"version,omitempty"`
+}
+
+// CollectorLease defines model for CollectorLease.
+type CollectorLease struct {
+	Epoch int64 `json:"epoch"`
+
+	// Job The backup job, including decrypted credentials. Internal protocol, versioned with the controller.
+	Job   map[string]any `json:"job"`
+	RunId string         `json:"runId"`
+}
+
+// CollectorList defines model for CollectorList.
+type CollectorList struct {
+	Items []Collector `json:"items"`
+}
+
+// CompleteReport defines model for CompleteReport.
+type CompleteReport struct {
+	Epoch  int64          `json:"epoch"`
+	Result map[string]any `json:"result"`
 }
 
 // ConfigDiff defines model for ConfigDiff.
@@ -555,6 +604,31 @@ type GitTarget struct {
 // GitTargetLayout Directory layout, matching Oxidized's three git layouts.
 type GitTargetLayout string
 
+// JoinToken defines model for JoinToken.
+type JoinToken struct {
+	// CaCertSha256 SHA-256 of the controller's TLS certificate. Collectors pin it, so a
+	// self-signed certificate is safe to use.
+	CaCertSha256 *string   `json:"caCertSha256,omitempty"`
+	ExpiresAt    time.Time `json:"expiresAt"`
+	NodePool     string    `json:"nodePool"`
+
+	// Token Shown only once.
+	Token string `json:"token"`
+}
+
+// JoinTokenRequest defines model for JoinTokenRequest.
+type JoinTokenRequest struct {
+	ExpiresInSeconds *int `json:"expiresInSeconds,omitempty"`
+
+	// NodePool The pool the collector serves; access profiles pick pools by name.
+	NodePool string `json:"nodePool"`
+}
+
+// LeaseRef defines model for LeaseRef.
+type LeaseRef struct {
+	Epoch int64 `json:"epoch"`
+}
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	Password string `json:"password"`
@@ -612,6 +686,28 @@ type Problem struct {
 
 	// Type URI reference identifying the problem type.
 	Type *string `json:"type,omitempty"`
+}
+
+// ProgressReport defines model for ProgressReport.
+type ProgressReport struct {
+	Epoch    int64          `json:"epoch"`
+	Progress map[string]any `json:"progress"`
+}
+
+// RegisterRequest defines model for RegisterRequest.
+type RegisterRequest struct {
+	JoinToken string  `json:"joinToken"`
+	Name      string  `json:"name"`
+	Version   *string `json:"version,omitempty"`
+}
+
+// RegisterResponse defines model for RegisterResponse.
+type RegisterResponse struct {
+	Name     string `json:"name"`
+	NodePool string `json:"nodePool"`
+
+	// Token The collector's own token. Shown only once.
+	Token string `json:"token"`
 }
 
 // RetryPolicy defines model for RetryPolicy.
@@ -954,6 +1050,24 @@ type CreateBackupGroupJSONRequestBody = BackupGroup
 // PutBackupGroupJSONRequestBody defines body for PutBackupGroup for application/json ContentType.
 type PutBackupGroupJSONRequestBody = BackupGroup
 
+// CollectorClaimJSONRequestBody defines body for CollectorClaim for application/json ContentType.
+type CollectorClaimJSONRequestBody = ClaimRequest
+
+// RegisterCollectorJSONRequestBody defines body for RegisterCollector for application/json ContentType.
+type RegisterCollectorJSONRequestBody = RegisterRequest
+
+// CollectorCompleteJSONRequestBody defines body for CollectorComplete for application/json ContentType.
+type CollectorCompleteJSONRequestBody = CompleteReport
+
+// CollectorProgressJSONRequestBody defines body for CollectorProgress for application/json ContentType.
+type CollectorProgressJSONRequestBody = ProgressReport
+
+// CollectorReleaseJSONRequestBody defines body for CollectorRelease for application/json ContentType.
+type CollectorReleaseJSONRequestBody = LeaseRef
+
+// CollectorRenewJSONRequestBody defines body for CollectorRenew for application/json ContentType.
+type CollectorRenewJSONRequestBody = LeaseRef
+
 // CreateCredentialJSONRequestBody defines body for CreateCredential for application/json ContentType.
 type CreateCredentialJSONRequestBody = Credential
 
@@ -968,6 +1082,9 @@ type PutDeviceJSONRequestBody = Device
 
 // BackupDeviceJSONRequestBody defines body for BackupDevice for application/json ContentType.
 type BackupDeviceJSONRequestBody = BackupRequest
+
+// CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
+type CreateJoinTokenJSONRequestBody = JoinTokenRequest
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -1166,6 +1283,106 @@ type ClientInterface interface {
 	// Corresponds with PUT /backup-groups/{name} (the `PutBackupGroup` operationId).
 	PutBackupGroup(ctx context.Context, name Name, body PutBackupGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CollectorClaimWithBody Lease queued backups. Waits up to waitSeconds for work.
+	//
+	// Authenticated with the collector token.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /collector/claim (the `CollectorClaim` operationId).
+	CollectorClaimWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CollectorClaim Lease queued backups. Waits up to waitSeconds for work.
+	//
+	// Authenticated with the collector token.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /collector/claim (the `CollectorClaim` operationId).
+	CollectorClaim(ctx context.Context, body CollectorClaimJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RegisterCollectorWithBody Register a collector with a join token.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /collector/register (the `RegisterCollector` operationId).
+	RegisterCollectorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RegisterCollector Register a collector with a join token.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /collector/register (the `RegisterCollector` operationId).
+	RegisterCollector(ctx context.Context, body RegisterCollectorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CollectorCompleteWithBody Report a run's result. 409 when the lease was lost.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /collector/runs/{id}/complete (the `CollectorComplete` operationId).
+	CollectorCompleteWithBody(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CollectorComplete Report a run's result. 409 when the lease was lost.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /collector/runs/{id}/complete (the `CollectorComplete` operationId).
+	CollectorComplete(ctx context.Context, id ID, body CollectorCompleteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CollectorProgressWithBody Report live progress; also extends the lease.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /collector/runs/{id}/progress (the `CollectorProgress` operationId).
+	CollectorProgressWithBody(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CollectorProgress Report live progress; also extends the lease.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /collector/runs/{id}/progress (the `CollectorProgress` operationId).
+	CollectorProgress(ctx context.Context, id ID, body CollectorProgressJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CollectorReleaseWithBody Give a run back to the queue without counting an attempt.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /collector/runs/{id}/release (the `CollectorRelease` operationId).
+	CollectorReleaseWithBody(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CollectorRelease Give a run back to the queue without counting an attempt.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /collector/runs/{id}/release (the `CollectorRelease` operationId).
+	CollectorRelease(ctx context.Context, id ID, body CollectorReleaseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CollectorRenewWithBody Extend a lease. 409 when the lease was lost.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /collector/runs/{id}/renew (the `CollectorRenew` operationId).
+	CollectorRenewWithBody(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CollectorRenew Extend a lease. 409 when the lease was lost.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /collector/runs/{id}/renew (the `CollectorRenew` operationId).
+	CollectorRenew(ctx context.Context, id ID, body CollectorRenewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListCollectors List registered remote collectors.
+	//
+	// Corresponds with GET /collectors (the `ListCollectors` operationId).
+	ListCollectors(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteCollector Remove a collector and revoke its token.
+	//
+	// Runs it holds are retried elsewhere once their leases expire.
+	//
+	// Corresponds with DELETE /collectors/{name} (the `DeleteCollector` operationId).
+	DeleteCollector(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListCredentials List credentials.
 	//
 	// Corresponds with GET /credentials (the `ListCredentials` operationId).
@@ -1324,6 +1541,20 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /failure-classes (the `ListFailureClasses` operationId).
 	ListFailureClasses(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateJoinTokenWithBody Create a one-time token that lets a collector join a node pool.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /join-tokens (the `CreateJoinToken` operationId).
+	CreateJoinTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateJoinToken Create a one-time token that lets a collector join a node pool.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /join-tokens (the `CreateJoinToken` operationId).
+	CreateJoinToken(ctx context.Context, body CreateJoinTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// LoginWithBody Log in with a username and password.
 	//
@@ -1783,6 +2014,246 @@ func (c *Client) PutBackupGroup(ctx context.Context, name Name, body PutBackupGr
 	return c.Client.Do(req)
 }
 
+// CollectorClaimWithBody Lease queued backups. Waits up to waitSeconds for work.
+//
+// Authenticated with the collector token.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /collector/claim (the `CollectorClaim` operationId).
+func (c *Client) CollectorClaimWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorClaimRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectorClaim Lease queued backups. Waits up to waitSeconds for work.
+//
+// Authenticated with the collector token.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /collector/claim (the `CollectorClaim` operationId).
+func (c *Client) CollectorClaim(ctx context.Context, body CollectorClaimJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorClaimRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RegisterCollectorWithBody Register a collector with a join token.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /collector/register (the `RegisterCollector` operationId).
+func (c *Client) RegisterCollectorWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegisterCollectorRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// RegisterCollector Register a collector with a join token.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /collector/register (the `RegisterCollector` operationId).
+func (c *Client) RegisterCollector(ctx context.Context, body RegisterCollectorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRegisterCollectorRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectorCompleteWithBody Report a run's result. 409 when the lease was lost.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /collector/runs/{id}/complete (the `CollectorComplete` operationId).
+func (c *Client) CollectorCompleteWithBody(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorCompleteRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectorComplete Report a run's result. 409 when the lease was lost.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /collector/runs/{id}/complete (the `CollectorComplete` operationId).
+func (c *Client) CollectorComplete(ctx context.Context, id ID, body CollectorCompleteJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorCompleteRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectorProgressWithBody Report live progress; also extends the lease.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /collector/runs/{id}/progress (the `CollectorProgress` operationId).
+func (c *Client) CollectorProgressWithBody(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorProgressRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectorProgress Report live progress; also extends the lease.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /collector/runs/{id}/progress (the `CollectorProgress` operationId).
+func (c *Client) CollectorProgress(ctx context.Context, id ID, body CollectorProgressJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorProgressRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectorReleaseWithBody Give a run back to the queue without counting an attempt.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /collector/runs/{id}/release (the `CollectorRelease` operationId).
+func (c *Client) CollectorReleaseWithBody(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorReleaseRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectorRelease Give a run back to the queue without counting an attempt.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /collector/runs/{id}/release (the `CollectorRelease` operationId).
+func (c *Client) CollectorRelease(ctx context.Context, id ID, body CollectorReleaseJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorReleaseRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectorRenewWithBody Extend a lease. 409 when the lease was lost.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /collector/runs/{id}/renew (the `CollectorRenew` operationId).
+func (c *Client) CollectorRenewWithBody(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorRenewRequestWithBody(c.Server, id, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CollectorRenew Extend a lease. 409 when the lease was lost.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /collector/runs/{id}/renew (the `CollectorRenew` operationId).
+func (c *Client) CollectorRenew(ctx context.Context, id ID, body CollectorRenewJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCollectorRenewRequest(c.Server, id, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListCollectors List registered remote collectors.
+//
+// Corresponds with GET /collectors (the `ListCollectors` operationId).
+func (c *Client) ListCollectors(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListCollectorsRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteCollector Remove a collector and revoke its token.
+//
+// Runs it holds are retried elsewhere once their leases expire.
+//
+// Corresponds with DELETE /collectors/{name} (the `DeleteCollector` operationId).
+func (c *Client) DeleteCollector(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteCollectorRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListCredentials List credentials.
 //
 // Corresponds with GET /credentials (the `ListCredentials` operationId).
@@ -2152,6 +2623,40 @@ func (c *Client) GetDeviceVersion(ctx context.Context, name Name, number Version
 // Corresponds with GET /failure-classes (the `ListFailureClasses` operationId).
 func (c *Client) ListFailureClasses(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListFailureClassesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateJoinTokenWithBody Create a one-time token that lets a collector join a node pool.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /join-tokens (the `CreateJoinToken` operationId).
+func (c *Client) CreateJoinTokenWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateJoinTokenRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateJoinToken Create a one-time token that lets a collector join a node pool.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /join-tokens (the `CreateJoinToken` operationId).
+func (c *Client) CreateJoinToken(ctx context.Context, body CreateJoinTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateJoinTokenRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -3051,6 +3556,335 @@ func NewPutBackupGroupRequestWithBody(server string, name Name, contentType stri
 	return req, nil
 }
 
+// NewCollectorClaimRequest calls the generic CollectorClaim builder with application/json body
+func NewCollectorClaimRequest(server string, body CollectorClaimJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCollectorClaimRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCollectorClaimRequestWithBody constructs an http.Request for the CollectorClaim method, with any body, and a specified content type
+func NewCollectorClaimRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/collector/claim"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewRegisterCollectorRequest calls the generic RegisterCollector builder with application/json body
+func NewRegisterCollectorRequest(server string, body RegisterCollectorJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewRegisterCollectorRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewRegisterCollectorRequestWithBody constructs an http.Request for the RegisterCollector method, with any body, and a specified content type
+func NewRegisterCollectorRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/collector/register"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCollectorCompleteRequest calls the generic CollectorComplete builder with application/json body
+func NewCollectorCompleteRequest(server string, id ID, body CollectorCompleteJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCollectorCompleteRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCollectorCompleteRequestWithBody constructs an http.Request for the CollectorComplete method, with any body, and a specified content type
+func NewCollectorCompleteRequestWithBody(server string, id ID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/collector/runs/" + pathParam0 + "/complete"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCollectorProgressRequest calls the generic CollectorProgress builder with application/json body
+func NewCollectorProgressRequest(server string, id ID, body CollectorProgressJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCollectorProgressRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCollectorProgressRequestWithBody constructs an http.Request for the CollectorProgress method, with any body, and a specified content type
+func NewCollectorProgressRequestWithBody(server string, id ID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/collector/runs/" + pathParam0 + "/progress"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCollectorReleaseRequest calls the generic CollectorRelease builder with application/json body
+func NewCollectorReleaseRequest(server string, id ID, body CollectorReleaseJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCollectorReleaseRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCollectorReleaseRequestWithBody constructs an http.Request for the CollectorRelease method, with any body, and a specified content type
+func NewCollectorReleaseRequestWithBody(server string, id ID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/collector/runs/" + pathParam0 + "/release"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewCollectorRenewRequest calls the generic CollectorRenew builder with application/json body
+func NewCollectorRenewRequest(server string, id ID, body CollectorRenewJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCollectorRenewRequestWithBody(server, id, "application/json", bodyReader)
+}
+
+// NewCollectorRenewRequestWithBody constructs an http.Request for the CollectorRenew method, with any body, and a specified content type
+func NewCollectorRenewRequestWithBody(server string, id ID, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "id", id, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/collector/runs/" + pathParam0 + "/renew"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewListCollectorsRequest constructs an http.Request for the ListCollectors method
+func NewListCollectorsRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/collectors"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewDeleteCollectorRequest constructs an http.Request for the DeleteCollector method
+func NewDeleteCollectorRequest(server string, name Name) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/collectors/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListCredentialsRequest constructs an http.Request for the ListCredentials method
 func NewListCredentialsRequest(server string) (*http.Request, error) {
 	var err error
@@ -3740,6 +4574,46 @@ func NewListFailureClassesRequest(server string) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewCreateJoinTokenRequest calls the generic CreateJoinToken builder with application/json body
+func NewCreateJoinTokenRequest(server string, body CreateJoinTokenJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateJoinTokenRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateJoinTokenRequestWithBody constructs an http.Request for the CreateJoinToken method, with any body, and a specified content type
+func NewCreateJoinTokenRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/join-tokens"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -4825,6 +5699,110 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with PUT /backup-groups/{name} (the `PutBackupGroup` operationId).
 	PutBackupGroupWithResponse(ctx context.Context, name Name, body PutBackupGroupJSONRequestBody, reqEditors ...RequestEditorFn) (*PutBackupGroupResponse, error)
 
+	// CollectorClaimWithBodyWithResponse Lease queued backups. Waits up to waitSeconds for work.
+	//
+	// Authenticated with the collector token.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/claim (the `CollectorClaim` operationId).
+	CollectorClaimWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorClaimResponse, error)
+
+	// CollectorClaimWithResponse Lease queued backups. Waits up to waitSeconds for work.
+	//
+	// Authenticated with the collector token.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/claim (the `CollectorClaim` operationId).
+	CollectorClaimWithResponse(ctx context.Context, body CollectorClaimJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorClaimResponse, error)
+
+	// RegisterCollectorWithBodyWithResponse Register a collector with a join token.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/register (the `RegisterCollector` operationId).
+	RegisterCollectorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegisterCollectorResponse, error)
+
+	// RegisterCollectorWithResponse Register a collector with a join token.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/register (the `RegisterCollector` operationId).
+	RegisterCollectorWithResponse(ctx context.Context, body RegisterCollectorJSONRequestBody, reqEditors ...RequestEditorFn) (*RegisterCollectorResponse, error)
+
+	// CollectorCompleteWithBodyWithResponse Report a run's result. 409 when the lease was lost.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/runs/{id}/complete (the `CollectorComplete` operationId).
+	CollectorCompleteWithBodyWithResponse(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorCompleteResponse, error)
+
+	// CollectorCompleteWithResponse Report a run's result. 409 when the lease was lost.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/runs/{id}/complete (the `CollectorComplete` operationId).
+	CollectorCompleteWithResponse(ctx context.Context, id ID, body CollectorCompleteJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorCompleteResponse, error)
+
+	// CollectorProgressWithBodyWithResponse Report live progress; also extends the lease.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/runs/{id}/progress (the `CollectorProgress` operationId).
+	CollectorProgressWithBodyWithResponse(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorProgressResponse, error)
+
+	// CollectorProgressWithResponse Report live progress; also extends the lease.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/runs/{id}/progress (the `CollectorProgress` operationId).
+	CollectorProgressWithResponse(ctx context.Context, id ID, body CollectorProgressJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorProgressResponse, error)
+
+	// CollectorReleaseWithBodyWithResponse Give a run back to the queue without counting an attempt.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/runs/{id}/release (the `CollectorRelease` operationId).
+	CollectorReleaseWithBodyWithResponse(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorReleaseResponse, error)
+
+	// CollectorReleaseWithResponse Give a run back to the queue without counting an attempt.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/runs/{id}/release (the `CollectorRelease` operationId).
+	CollectorReleaseWithResponse(ctx context.Context, id ID, body CollectorReleaseJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorReleaseResponse, error)
+
+	// CollectorRenewWithBodyWithResponse Extend a lease. 409 when the lease was lost.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/runs/{id}/renew (the `CollectorRenew` operationId).
+	CollectorRenewWithBodyWithResponse(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorRenewResponse, error)
+
+	// CollectorRenewWithResponse Extend a lease. 409 when the lease was lost.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /collector/runs/{id}/renew (the `CollectorRenew` operationId).
+	CollectorRenewWithResponse(ctx context.Context, id ID, body CollectorRenewJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorRenewResponse, error)
+
+	// ListCollectorsWithResponse List registered remote collectors.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /collectors (the `ListCollectors` operationId).
+	ListCollectorsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListCollectorsResponse, error)
+
+	// DeleteCollectorWithResponse Remove a collector and revoke its token.
+	//
+	// Runs it holds are retried elsewhere once their leases expire.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /collectors/{name} (the `DeleteCollector` operationId).
+	DeleteCollectorWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*DeleteCollectorResponse, error)
+
 	// ListCredentialsWithResponse List credentials.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -5007,6 +5985,20 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /failure-classes (the `ListFailureClasses` operationId).
 	ListFailureClassesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListFailureClassesResponse, error)
+
+	// CreateJoinTokenWithBodyWithResponse Create a one-time token that lets a collector join a node pool.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /join-tokens (the `CreateJoinToken` operationId).
+	CreateJoinTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateJoinTokenResponse, error)
+
+	// CreateJoinTokenWithResponse Create a one-time token that lets a collector join a node pool.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /join-tokens (the `CreateJoinToken` operationId).
+	CreateJoinTokenWithResponse(ctx context.Context, body CreateJoinTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateJoinTokenResponse, error)
 
 	// LoginWithBodyWithResponse Log in with a username and password.
 	//
@@ -5732,6 +6724,355 @@ func (r PutBackupGroupResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r PutBackupGroupResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CollectorClaimResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ClaimResponse
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CollectorClaimResponse) GetJSON200() *ClaimResponse {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CollectorClaimResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CollectorClaimResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CollectorClaimResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CollectorClaimResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CollectorClaimResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type RegisterCollectorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *RegisterResponse
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r RegisterCollectorResponse) GetJSON201() *RegisterResponse {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r RegisterCollectorResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r RegisterCollectorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r RegisterCollectorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RegisterCollectorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r RegisterCollectorResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CollectorCompleteResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CollectorCompleteResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CollectorCompleteResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CollectorCompleteResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CollectorCompleteResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CollectorCompleteResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CollectorProgressResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CollectorProgressResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CollectorProgressResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CollectorProgressResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CollectorProgressResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CollectorProgressResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CollectorReleaseResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CollectorReleaseResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CollectorReleaseResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CollectorReleaseResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CollectorReleaseResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CollectorReleaseResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CollectorRenewResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CollectorRenewResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CollectorRenewResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CollectorRenewResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CollectorRenewResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CollectorRenewResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type ListCollectorsResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *CollectorList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListCollectorsResponse) GetJSON200() *CollectorList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListCollectorsResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListCollectorsResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListCollectorsResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListCollectorsResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListCollectorsResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteCollectorResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DeleteCollectorResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteCollectorResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteCollectorResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteCollectorResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteCollectorResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -6541,6 +7882,54 @@ func (r ListFailureClassesResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r ListFailureClassesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateJoinTokenResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *JoinToken
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateJoinTokenResponse) GetJSON201() *JoinToken {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateJoinTokenResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateJoinTokenResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateJoinTokenResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateJoinTokenResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateJoinTokenResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -7897,6 +9286,194 @@ func (c *ClientWithResponses) PutBackupGroupWithResponse(ctx context.Context, na
 	return ParsePutBackupGroupResponse(rsp)
 }
 
+// CollectorClaimWithBodyWithResponse Lease queued backups. Waits up to waitSeconds for work.
+//
+// Authenticated with the collector token.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/claim (the `CollectorClaim` operationId).
+func (c *ClientWithResponses) CollectorClaimWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorClaimResponse, error) {
+	rsp, err := c.CollectorClaimWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorClaimResponse(rsp)
+}
+
+// CollectorClaimWithResponse Lease queued backups. Waits up to waitSeconds for work.
+//
+// Authenticated with the collector token.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/claim (the `CollectorClaim` operationId).
+func (c *ClientWithResponses) CollectorClaimWithResponse(ctx context.Context, body CollectorClaimJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorClaimResponse, error) {
+	rsp, err := c.CollectorClaim(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorClaimResponse(rsp)
+}
+
+// RegisterCollectorWithBodyWithResponse Register a collector with a join token.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/register (the `RegisterCollector` operationId).
+func (c *ClientWithResponses) RegisterCollectorWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RegisterCollectorResponse, error) {
+	rsp, err := c.RegisterCollectorWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegisterCollectorResponse(rsp)
+}
+
+// RegisterCollectorWithResponse Register a collector with a join token.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/register (the `RegisterCollector` operationId).
+func (c *ClientWithResponses) RegisterCollectorWithResponse(ctx context.Context, body RegisterCollectorJSONRequestBody, reqEditors ...RequestEditorFn) (*RegisterCollectorResponse, error) {
+	rsp, err := c.RegisterCollector(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRegisterCollectorResponse(rsp)
+}
+
+// CollectorCompleteWithBodyWithResponse Report a run's result. 409 when the lease was lost.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/runs/{id}/complete (the `CollectorComplete` operationId).
+func (c *ClientWithResponses) CollectorCompleteWithBodyWithResponse(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorCompleteResponse, error) {
+	rsp, err := c.CollectorCompleteWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorCompleteResponse(rsp)
+}
+
+// CollectorCompleteWithResponse Report a run's result. 409 when the lease was lost.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/runs/{id}/complete (the `CollectorComplete` operationId).
+func (c *ClientWithResponses) CollectorCompleteWithResponse(ctx context.Context, id ID, body CollectorCompleteJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorCompleteResponse, error) {
+	rsp, err := c.CollectorComplete(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorCompleteResponse(rsp)
+}
+
+// CollectorProgressWithBodyWithResponse Report live progress; also extends the lease.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/runs/{id}/progress (the `CollectorProgress` operationId).
+func (c *ClientWithResponses) CollectorProgressWithBodyWithResponse(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorProgressResponse, error) {
+	rsp, err := c.CollectorProgressWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorProgressResponse(rsp)
+}
+
+// CollectorProgressWithResponse Report live progress; also extends the lease.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/runs/{id}/progress (the `CollectorProgress` operationId).
+func (c *ClientWithResponses) CollectorProgressWithResponse(ctx context.Context, id ID, body CollectorProgressJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorProgressResponse, error) {
+	rsp, err := c.CollectorProgress(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorProgressResponse(rsp)
+}
+
+// CollectorReleaseWithBodyWithResponse Give a run back to the queue without counting an attempt.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/runs/{id}/release (the `CollectorRelease` operationId).
+func (c *ClientWithResponses) CollectorReleaseWithBodyWithResponse(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorReleaseResponse, error) {
+	rsp, err := c.CollectorReleaseWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorReleaseResponse(rsp)
+}
+
+// CollectorReleaseWithResponse Give a run back to the queue without counting an attempt.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/runs/{id}/release (the `CollectorRelease` operationId).
+func (c *ClientWithResponses) CollectorReleaseWithResponse(ctx context.Context, id ID, body CollectorReleaseJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorReleaseResponse, error) {
+	rsp, err := c.CollectorRelease(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorReleaseResponse(rsp)
+}
+
+// CollectorRenewWithBodyWithResponse Extend a lease. 409 when the lease was lost.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/runs/{id}/renew (the `CollectorRenew` operationId).
+func (c *ClientWithResponses) CollectorRenewWithBodyWithResponse(ctx context.Context, id ID, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CollectorRenewResponse, error) {
+	rsp, err := c.CollectorRenewWithBody(ctx, id, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorRenewResponse(rsp)
+}
+
+// CollectorRenewWithResponse Extend a lease. 409 when the lease was lost.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /collector/runs/{id}/renew (the `CollectorRenew` operationId).
+func (c *ClientWithResponses) CollectorRenewWithResponse(ctx context.Context, id ID, body CollectorRenewJSONRequestBody, reqEditors ...RequestEditorFn) (*CollectorRenewResponse, error) {
+	rsp, err := c.CollectorRenew(ctx, id, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCollectorRenewResponse(rsp)
+}
+
+// ListCollectorsWithResponse List registered remote collectors.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /collectors (the `ListCollectors` operationId).
+func (c *ClientWithResponses) ListCollectorsWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListCollectorsResponse, error) {
+	rsp, err := c.ListCollectors(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListCollectorsResponse(rsp)
+}
+
+// DeleteCollectorWithResponse Remove a collector and revoke its token.
+//
+// Runs it holds are retried elsewhere once their leases expire.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /collectors/{name} (the `DeleteCollector` operationId).
+func (c *ClientWithResponses) DeleteCollectorWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*DeleteCollectorResponse, error) {
+	rsp, err := c.DeleteCollector(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteCollectorResponse(rsp)
+}
+
 // ListCredentialsWithResponse List credentials.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -8210,6 +9787,32 @@ func (c *ClientWithResponses) ListFailureClassesWithResponse(ctx context.Context
 		return nil, err
 	}
 	return ParseListFailureClassesResponse(rsp)
+}
+
+// CreateJoinTokenWithBodyWithResponse Create a one-time token that lets a collector join a node pool.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /join-tokens (the `CreateJoinToken` operationId).
+func (c *ClientWithResponses) CreateJoinTokenWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateJoinTokenResponse, error) {
+	rsp, err := c.CreateJoinTokenWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateJoinTokenResponse(rsp)
+}
+
+// CreateJoinTokenWithResponse Create a one-time token that lets a collector join a node pool.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /join-tokens (the `CreateJoinToken` operationId).
+func (c *ClientWithResponses) CreateJoinTokenWithResponse(ctx context.Context, body CreateJoinTokenJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateJoinTokenResponse, error) {
+	rsp, err := c.CreateJoinToken(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateJoinTokenResponse(rsp)
 }
 
 // LoginWithBodyWithResponse Log in with a username and password.
@@ -8983,6 +10586,250 @@ func ParsePutBackupGroupResponse(rsp *http.Response) (*PutBackupGroupResponse, e
 	return response, nil
 }
 
+// ParseCollectorClaimResponse parses an HTTP response from a CollectorClaimWithResponse call
+func ParseCollectorClaimResponse(rsp *http.Response) (*CollectorClaimResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CollectorClaimResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ClaimResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRegisterCollectorResponse parses an HTTP response from a RegisterCollectorWithResponse call
+func ParseRegisterCollectorResponse(rsp *http.Response) (*RegisterCollectorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RegisterCollectorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest RegisterResponse
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCollectorCompleteResponse parses an HTTP response from a CollectorCompleteWithResponse call
+func ParseCollectorCompleteResponse(rsp *http.Response) (*CollectorCompleteResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CollectorCompleteResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCollectorProgressResponse parses an HTTP response from a CollectorProgressWithResponse call
+func ParseCollectorProgressResponse(rsp *http.Response) (*CollectorProgressResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CollectorProgressResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCollectorReleaseResponse parses an HTTP response from a CollectorReleaseWithResponse call
+func ParseCollectorReleaseResponse(rsp *http.Response) (*CollectorReleaseResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CollectorReleaseResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCollectorRenewResponse parses an HTTP response from a CollectorRenewWithResponse call
+func ParseCollectorRenewResponse(rsp *http.Response) (*CollectorRenewResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CollectorRenewResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListCollectorsResponse parses an HTTP response from a ListCollectorsWithResponse call
+func ParseListCollectorsResponse(rsp *http.Response) (*ListCollectorsResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListCollectorsResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest CollectorList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteCollectorResponse parses an HTTP response from a DeleteCollectorWithResponse call
+func ParseDeleteCollectorResponse(rsp *http.Response) (*DeleteCollectorResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteCollectorResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListCredentialsResponse parses an HTTP response from a ListCredentialsWithResponse call
 func ParseListCredentialsResponse(rsp *http.Response) (*ListCredentialsResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -9536,6 +11383,39 @@ func ParseListFailureClassesResponse(rsp *http.Response) (*ListFailureClassesRes
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateJoinTokenResponse parses an HTTP response from a CreateJoinTokenWithResponse call
+func ParseCreateJoinTokenResponse(rsp *http.Response) (*CreateJoinTokenResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateJoinTokenResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest JoinToken
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Problem

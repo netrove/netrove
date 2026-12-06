@@ -16,6 +16,7 @@ import (
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/buildinfo"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/nodes"
 	"github.com/netrove/netrove/internal/output"
 	"github.com/netrove/netrove/internal/scheduler"
 	"github.com/netrove/netrove/internal/versions"
@@ -37,6 +38,10 @@ type Deps struct {
 	Scheduler *scheduler.Scheduler
 	Versions  *versions.Store
 	Outputs   *output.Service
+	Nodes     *nodes.Service
+	// CertSHA256 returns the SHA-256 of the serving TLS certificate, or ""
+	// when the controller serves plain HTTP.
+	CertSHA256 func() string
 }
 
 // Server implements apigen.StrictServerInterface.
@@ -101,6 +106,8 @@ type requestInfo struct {
 	csrfHeader bool
 	unsafe     bool
 	authErr    error
+	// bearer is the bearer token, kept for collector authentication.
+	bearer string
 }
 
 // authenticate resolves the caller from a bearer token or the session
@@ -119,11 +126,12 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 			scheme, tok, _ := strings.Cut(h, " ")
 			if strings.EqualFold(scheme, "Bearer") {
 				secret = strings.TrimSpace(tok)
+				info.bearer = secret
 			}
 		} else if c, err := r.Cookie(SessionCookie); err == nil {
 			secret, info.viaCookie = c.Value, true
 		}
-		if secret != "" && s.Auth != nil {
+		if secret != "" && s.Auth != nil && !strings.HasPrefix(secret, nodes.CollectorTokenPrefix) {
 			p, err := s.Auth.Authenticate(ctx, secret)
 			if err == nil {
 				ctx = context.WithValue(ctx, principalKey, p)

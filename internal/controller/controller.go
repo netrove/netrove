@@ -6,6 +6,7 @@ package controller
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -21,6 +22,7 @@ import (
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/buildinfo"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/nodes"
 	"github.com/netrove/netrove/internal/output"
 	"github.com/netrove/netrove/internal/scheduler"
 	"github.com/netrove/netrove/internal/secrets"
@@ -63,6 +65,8 @@ type Controller struct {
 	versions   *versions.Store
 	scheduler  *scheduler.Scheduler
 	outputs    *output.Service
+	nodes      *nodes.Service
+	certSHA256 atomic.Value // string
 	instanceID string
 	setupCode  string
 	ready      atomic.Bool
@@ -104,7 +108,8 @@ func (c *Controller) Handler() http.Handler {
 	mux.HandleFunc("GET /metrics", c.serveMetrics)
 	mux.Handle("/api/v1/", apiserver.New(apiserver.Deps{
 		Log: c.log, Auth: c.auth, Inventory: c.inventory,
-		Scheduler: c.scheduler, Versions: c.versions, Outputs: c.outputs,
+		Scheduler: c.scheduler, Versions: c.versions, Outputs: c.outputs, Nodes: c.nodes,
+		CertSHA256: func() string { v, _ := c.certSHA256.Load().(string); return v },
 	}).Handler())
 	mux.Handle("/", http.FileServerFS(web.FS()))
 	for _, register := range c.ext.Routes {
@@ -166,6 +171,7 @@ func (c *Controller) Open(ctx context.Context) error {
 	}
 	c.versions = versions.New(db)
 	c.scheduler = scheduler.New(db, c.inventory, c.versions, c.log)
+	c.nodes = nodes.New(db)
 	c.outputs = output.New(db, c.inventory, c.versions, filepath.Join(c.cfg.DataDir, "output"), c.log)
 	c.scheduler.OnVersion = func(ctx context.Context, run *scheduler.Run, v *versions.Version) {
 		if err := c.outputs.Enqueue(ctx, run.Device, v); err != nil {
@@ -278,6 +284,10 @@ func (c *Controller) Run(ctx context.Context) error {
 		}
 		srv.TLSConfig = tlsCfg
 		scheme = "https"
+		if len(tlsCfg.Certificates) > 0 && len(tlsCfg.Certificates[0].Certificate) > 0 {
+			sum := sha256.Sum256(tlsCfg.Certificates[0].Certificate[0])
+			c.certSHA256.Store(hex.EncodeToString(sum[:]))
+		}
 	}
 
 	bi := buildinfo.Get()

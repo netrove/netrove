@@ -187,19 +187,19 @@ func (e RunLogLineLevel) Valid() bool {
 
 // Defines values for RunLogLineSource.
 const (
-	Collector  RunLogLineSource = "collector"
-	Controller RunLogLineSource = "controller"
-	Output     RunLogLineSource = "output"
+	RunLogLineSourceCollector  RunLogLineSource = "collector"
+	RunLogLineSourceController RunLogLineSource = "controller"
+	RunLogLineSourceOutput     RunLogLineSource = "output"
 )
 
 // Valid indicates whether the value is a known member of the RunLogLineSource enum.
 func (e RunLogLineSource) Valid() bool {
 	switch e {
-	case Collector:
+	case RunLogLineSourceCollector:
 		return true
-	case Controller:
+	case RunLogLineSourceController:
 		return true
-	case Output:
+	case RunLogLineSourceOutput:
 		return true
 	default:
 		return false
@@ -350,6 +350,55 @@ type BreakerPolicy struct {
 
 	// OpenFor How long to wait before one probe run.
 	OpenFor *string `json:"openFor,omitempty"`
+}
+
+// ClaimRequest defines model for ClaimRequest.
+type ClaimRequest struct {
+	Max         int     `json:"max"`
+	Version     *string `json:"version,omitempty"`
+	WaitSeconds *int    `json:"waitSeconds,omitempty"`
+}
+
+// ClaimResponse defines model for ClaimResponse.
+type ClaimResponse struct {
+	// LeaseSeconds How long a lease lasts without renewal.
+	LeaseSeconds int              `json:"leaseSeconds"`
+	Leases       []CollectorLease `json:"leases"`
+}
+
+// Collector defines model for Collector.
+type Collector struct {
+	// Address The address the collector connects from.
+	Address    *string   `json:"address,omitempty"`
+	CreatedAt  time.Time `json:"createdAt"`
+	LastSeenAt time.Time `json:"lastSeenAt"`
+	Name       string    `json:"name"`
+	NodePool   string    `json:"nodePool"`
+
+	// Online Seen within the last minute.
+	Online      bool    `json:"online"`
+	RunningRuns *int    `json:"runningRuns,omitempty"`
+	Version     *string `json:"version,omitempty"`
+}
+
+// CollectorLease defines model for CollectorLease.
+type CollectorLease struct {
+	Epoch int64 `json:"epoch"`
+
+	// Job The backup job, including decrypted credentials. Internal protocol, versioned with the controller.
+	Job   map[string]any `json:"job"`
+	RunId string         `json:"runId"`
+}
+
+// CollectorList defines model for CollectorList.
+type CollectorList struct {
+	Items []Collector `json:"items"`
+}
+
+// CompleteReport defines model for CompleteReport.
+type CompleteReport struct {
+	Epoch  int64          `json:"epoch"`
+	Result map[string]any `json:"result"`
 }
 
 // ConfigDiff defines model for ConfigDiff.
@@ -557,6 +606,31 @@ type GitTarget struct {
 // GitTargetLayout Directory layout, matching Oxidized's three git layouts.
 type GitTargetLayout string
 
+// JoinToken defines model for JoinToken.
+type JoinToken struct {
+	// CaCertSha256 SHA-256 of the controller's TLS certificate. Collectors pin it, so a
+	// self-signed certificate is safe to use.
+	CaCertSha256 *string   `json:"caCertSha256,omitempty"`
+	ExpiresAt    time.Time `json:"expiresAt"`
+	NodePool     string    `json:"nodePool"`
+
+	// Token Shown only once.
+	Token string `json:"token"`
+}
+
+// JoinTokenRequest defines model for JoinTokenRequest.
+type JoinTokenRequest struct {
+	ExpiresInSeconds *int `json:"expiresInSeconds,omitempty"`
+
+	// NodePool The pool the collector serves; access profiles pick pools by name.
+	NodePool string `json:"nodePool"`
+}
+
+// LeaseRef defines model for LeaseRef.
+type LeaseRef struct {
+	Epoch int64 `json:"epoch"`
+}
+
 // LoginRequest defines model for LoginRequest.
 type LoginRequest struct {
 	Password string `json:"password"`
@@ -614,6 +688,28 @@ type Problem struct {
 
 	// Type URI reference identifying the problem type.
 	Type *string `json:"type,omitempty"`
+}
+
+// ProgressReport defines model for ProgressReport.
+type ProgressReport struct {
+	Epoch    int64          `json:"epoch"`
+	Progress map[string]any `json:"progress"`
+}
+
+// RegisterRequest defines model for RegisterRequest.
+type RegisterRequest struct {
+	JoinToken string  `json:"joinToken"`
+	Name      string  `json:"name"`
+	Version   *string `json:"version,omitempty"`
+}
+
+// RegisterResponse defines model for RegisterResponse.
+type RegisterResponse struct {
+	Name     string `json:"name"`
+	NodePool string `json:"nodePool"`
+
+	// Token The collector's own token. Shown only once.
+	Token string `json:"token"`
 }
 
 // RetryPolicy defines model for RetryPolicy.
@@ -956,6 +1052,24 @@ type CreateBackupGroupJSONRequestBody = BackupGroup
 // PutBackupGroupJSONRequestBody defines body for PutBackupGroup for application/json ContentType.
 type PutBackupGroupJSONRequestBody = BackupGroup
 
+// CollectorClaimJSONRequestBody defines body for CollectorClaim for application/json ContentType.
+type CollectorClaimJSONRequestBody = ClaimRequest
+
+// RegisterCollectorJSONRequestBody defines body for RegisterCollector for application/json ContentType.
+type RegisterCollectorJSONRequestBody = RegisterRequest
+
+// CollectorCompleteJSONRequestBody defines body for CollectorComplete for application/json ContentType.
+type CollectorCompleteJSONRequestBody = CompleteReport
+
+// CollectorProgressJSONRequestBody defines body for CollectorProgress for application/json ContentType.
+type CollectorProgressJSONRequestBody = ProgressReport
+
+// CollectorReleaseJSONRequestBody defines body for CollectorRelease for application/json ContentType.
+type CollectorReleaseJSONRequestBody = LeaseRef
+
+// CollectorRenewJSONRequestBody defines body for CollectorRenew for application/json ContentType.
+type CollectorRenewJSONRequestBody = LeaseRef
+
 // CreateCredentialJSONRequestBody defines body for CreateCredential for application/json ContentType.
 type CreateCredentialJSONRequestBody = Credential
 
@@ -970,6 +1084,9 @@ type PutDeviceJSONRequestBody = Device
 
 // BackupDeviceJSONRequestBody defines body for BackupDevice for application/json ContentType.
 type BackupDeviceJSONRequestBody = BackupRequest
+
+// CreateJoinTokenJSONRequestBody defines body for CreateJoinToken for application/json ContentType.
+type CreateJoinTokenJSONRequestBody = JoinTokenRequest
 
 // LoginJSONRequestBody defines body for Login for application/json ContentType.
 type LoginJSONRequestBody = LoginRequest
@@ -1024,6 +1141,30 @@ type ServerInterface interface {
 	// PutBackupGroup Create or replace.
 	// (PUT /backup-groups/{name})
 	PutBackupGroup(w http.ResponseWriter, r *http.Request, name Name)
+	// CollectorClaim Lease queued backups. Waits up to waitSeconds for work.
+	// (POST /collector/claim)
+	CollectorClaim(w http.ResponseWriter, r *http.Request)
+	// RegisterCollector Register a collector with a join token.
+	// (POST /collector/register)
+	RegisterCollector(w http.ResponseWriter, r *http.Request)
+	// CollectorComplete Report a run's result. 409 when the lease was lost.
+	// (POST /collector/runs/{id}/complete)
+	CollectorComplete(w http.ResponseWriter, r *http.Request, id ID)
+	// CollectorProgress Report live progress; also extends the lease.
+	// (POST /collector/runs/{id}/progress)
+	CollectorProgress(w http.ResponseWriter, r *http.Request, id ID)
+	// CollectorRelease Give a run back to the queue without counting an attempt.
+	// (POST /collector/runs/{id}/release)
+	CollectorRelease(w http.ResponseWriter, r *http.Request, id ID)
+	// CollectorRenew Extend a lease. 409 when the lease was lost.
+	// (POST /collector/runs/{id}/renew)
+	CollectorRenew(w http.ResponseWriter, r *http.Request, id ID)
+	// ListCollectors List registered remote collectors.
+	// (GET /collectors)
+	ListCollectors(w http.ResponseWriter, r *http.Request)
+	// DeleteCollector Remove a collector and revoke its token.
+	// (DELETE /collectors/{name})
+	DeleteCollector(w http.ResponseWriter, r *http.Request, name Name)
 	// ListCredentials List credentials.
 	// (GET /credentials)
 	ListCredentials(w http.ResponseWriter, r *http.Request)
@@ -1075,6 +1216,9 @@ type ServerInterface interface {
 	// ListFailureClasses List the failure classes with their retry behavior and advice.
 	// (GET /failure-classes)
 	ListFailureClasses(w http.ResponseWriter, r *http.Request)
+	// CreateJoinToken Create a one-time token that lets a collector join a node pool.
+	// (POST /join-tokens)
+	CreateJoinToken(w http.ResponseWriter, r *http.Request)
 	// Login Log in with a username and password.
 	// (POST /login)
 	Login(w http.ResponseWriter, r *http.Request)
@@ -1361,6 +1505,178 @@ func (siw *ServerInterfaceWrapper) PutBackupGroup(w http.ResponseWriter, r *http
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.PutBackupGroup(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CollectorClaim operation middleware
+func (siw *ServerInterfaceWrapper) CollectorClaim(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CollectorClaim(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// RegisterCollector operation middleware
+func (siw *ServerInterfaceWrapper) RegisterCollector(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.RegisterCollector(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CollectorComplete operation middleware
+func (siw *ServerInterfaceWrapper) CollectorComplete(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CollectorComplete(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CollectorProgress operation middleware
+func (siw *ServerInterfaceWrapper) CollectorProgress(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CollectorProgress(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CollectorRelease operation middleware
+func (siw *ServerInterfaceWrapper) CollectorRelease(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CollectorRelease(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CollectorRenew operation middleware
+func (siw *ServerInterfaceWrapper) CollectorRenew(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "id" -------------
+	var id ID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "id", r.PathValue("id"), &id, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "id", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CollectorRenew(w, r, id)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListCollectors operation middleware
+func (siw *ServerInterfaceWrapper) ListCollectors(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListCollectors(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteCollector operation middleware
+func (siw *ServerInterfaceWrapper) DeleteCollector(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteCollector(w, r, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1810,6 +2126,20 @@ func (siw *ServerInterfaceWrapper) ListFailureClasses(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListFailureClasses(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateJoinToken operation middleware
+func (siw *ServerInterfaceWrapper) CreateJoinToken(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateJoinToken(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2546,6 +2876,15 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{id}", wrapper.GetRun)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/runs/{id}/log", wrapper.GetRunLog)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/failure-classes", wrapper.ListFailureClasses)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/join-tokens", wrapper.CreateJoinToken)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/collectors", wrapper.ListCollectors)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/collectors/{name}", wrapper.DeleteCollector)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/collector/register", wrapper.RegisterCollector)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/collector/claim", wrapper.CollectorClaim)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/collector/runs/{id}/renew", wrapper.CollectorRenew)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/collector/runs/{id}/progress", wrapper.CollectorProgress)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/collector/runs/{id}/complete", wrapper.CollectorComplete)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/collector/runs/{id}/release", wrapper.CollectorRelease)
 
 	return m
 }
@@ -2947,6 +3286,291 @@ type PutBackupGroupdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response PutBackupGroupdefaultApplicationProblemPlusJSONResponse) VisitPutBackupGroupResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CollectorClaimRequestObject struct {
+	Body *CollectorClaimJSONRequestBody
+}
+
+type CollectorClaimResponseObject interface {
+	VisitCollectorClaimResponse(w http.ResponseWriter) error
+}
+
+type CollectorClaim200JSONResponse ClaimResponse
+
+func (response CollectorClaim200JSONResponse) VisitCollectorClaimResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CollectorClaimdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CollectorClaimdefaultApplicationProblemPlusJSONResponse) VisitCollectorClaimResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterCollectorRequestObject struct {
+	Body *RegisterCollectorJSONRequestBody
+}
+
+type RegisterCollectorResponseObject interface {
+	VisitRegisterCollectorResponse(w http.ResponseWriter) error
+}
+
+type RegisterCollector201JSONResponse RegisterResponse
+
+func (response RegisterCollector201JSONResponse) VisitRegisterCollectorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type RegisterCollectordefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response RegisterCollectordefaultApplicationProblemPlusJSONResponse) VisitRegisterCollectorResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CollectorCompleteRequestObject struct {
+	Id   ID `json:"id"`
+	Body *CollectorCompleteJSONRequestBody
+}
+
+type CollectorCompleteResponseObject interface {
+	VisitCollectorCompleteResponse(w http.ResponseWriter) error
+}
+
+type CollectorComplete204Response struct {
+}
+
+func (response CollectorComplete204Response) VisitCollectorCompleteResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CollectorCompletedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CollectorCompletedefaultApplicationProblemPlusJSONResponse) VisitCollectorCompleteResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CollectorProgressRequestObject struct {
+	Id   ID `json:"id"`
+	Body *CollectorProgressJSONRequestBody
+}
+
+type CollectorProgressResponseObject interface {
+	VisitCollectorProgressResponse(w http.ResponseWriter) error
+}
+
+type CollectorProgress204Response struct {
+}
+
+func (response CollectorProgress204Response) VisitCollectorProgressResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CollectorProgressdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CollectorProgressdefaultApplicationProblemPlusJSONResponse) VisitCollectorProgressResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CollectorReleaseRequestObject struct {
+	Id   ID `json:"id"`
+	Body *CollectorReleaseJSONRequestBody
+}
+
+type CollectorReleaseResponseObject interface {
+	VisitCollectorReleaseResponse(w http.ResponseWriter) error
+}
+
+type CollectorRelease204Response struct {
+}
+
+func (response CollectorRelease204Response) VisitCollectorReleaseResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CollectorReleasedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CollectorReleasedefaultApplicationProblemPlusJSONResponse) VisitCollectorReleaseResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CollectorRenewRequestObject struct {
+	Id   ID `json:"id"`
+	Body *CollectorRenewJSONRequestBody
+}
+
+type CollectorRenewResponseObject interface {
+	VisitCollectorRenewResponse(w http.ResponseWriter) error
+}
+
+type CollectorRenew204Response struct {
+}
+
+func (response CollectorRenew204Response) VisitCollectorRenewResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type CollectorRenewdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CollectorRenewdefaultApplicationProblemPlusJSONResponse) VisitCollectorRenewResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCollectorsRequestObject struct {
+}
+
+type ListCollectorsResponseObject interface {
+	VisitListCollectorsResponse(w http.ResponseWriter) error
+}
+
+type ListCollectors200JSONResponse CollectorList
+
+func (response ListCollectors200JSONResponse) VisitListCollectorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListCollectorsdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListCollectorsdefaultApplicationProblemPlusJSONResponse) VisitListCollectorsResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteCollectorRequestObject struct {
+	Name Name `json:"name"`
+}
+
+type DeleteCollectorResponseObject interface {
+	VisitDeleteCollectorResponse(w http.ResponseWriter) error
+}
+
+type DeleteCollector204Response struct {
+}
+
+func (response DeleteCollector204Response) VisitDeleteCollectorResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteCollectordefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteCollectordefaultApplicationProblemPlusJSONResponse) VisitDeleteCollectorResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -3631,6 +4255,45 @@ type ListFailureClassesdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ListFailureClassesdefaultApplicationProblemPlusJSONResponse) VisitListFailureClassesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJoinTokenRequestObject struct {
+	Body *CreateJoinTokenJSONRequestBody
+}
+
+type CreateJoinTokenResponseObject interface {
+	VisitCreateJoinTokenResponse(w http.ResponseWriter) error
+}
+
+type CreateJoinToken201JSONResponse JoinToken
+
+func (response CreateJoinToken201JSONResponse) VisitCreateJoinTokenResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateJoinTokendefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateJoinTokendefaultApplicationProblemPlusJSONResponse) VisitCreateJoinTokenResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -4641,6 +5304,30 @@ type StrictServerInterface interface {
 	// PutBackupGroup Create or replace.
 	// (PUT /backup-groups/{name})
 	PutBackupGroup(ctx context.Context, request PutBackupGroupRequestObject) (PutBackupGroupResponseObject, error)
+	// CollectorClaim Lease queued backups. Waits up to waitSeconds for work.
+	// (POST /collector/claim)
+	CollectorClaim(ctx context.Context, request CollectorClaimRequestObject) (CollectorClaimResponseObject, error)
+	// RegisterCollector Register a collector with a join token.
+	// (POST /collector/register)
+	RegisterCollector(ctx context.Context, request RegisterCollectorRequestObject) (RegisterCollectorResponseObject, error)
+	// CollectorComplete Report a run's result. 409 when the lease was lost.
+	// (POST /collector/runs/{id}/complete)
+	CollectorComplete(ctx context.Context, request CollectorCompleteRequestObject) (CollectorCompleteResponseObject, error)
+	// CollectorProgress Report live progress; also extends the lease.
+	// (POST /collector/runs/{id}/progress)
+	CollectorProgress(ctx context.Context, request CollectorProgressRequestObject) (CollectorProgressResponseObject, error)
+	// CollectorRelease Give a run back to the queue without counting an attempt.
+	// (POST /collector/runs/{id}/release)
+	CollectorRelease(ctx context.Context, request CollectorReleaseRequestObject) (CollectorReleaseResponseObject, error)
+	// CollectorRenew Extend a lease. 409 when the lease was lost.
+	// (POST /collector/runs/{id}/renew)
+	CollectorRenew(ctx context.Context, request CollectorRenewRequestObject) (CollectorRenewResponseObject, error)
+	// ListCollectors List registered remote collectors.
+	// (GET /collectors)
+	ListCollectors(ctx context.Context, request ListCollectorsRequestObject) (ListCollectorsResponseObject, error)
+	// DeleteCollector Remove a collector and revoke its token.
+	// (DELETE /collectors/{name})
+	DeleteCollector(ctx context.Context, request DeleteCollectorRequestObject) (DeleteCollectorResponseObject, error)
 	// ListCredentials List credentials.
 	// (GET /credentials)
 	ListCredentials(ctx context.Context, request ListCredentialsRequestObject) (ListCredentialsResponseObject, error)
@@ -4692,6 +5379,9 @@ type StrictServerInterface interface {
 	// ListFailureClasses List the failure classes with their retry behavior and advice.
 	// (GET /failure-classes)
 	ListFailureClasses(ctx context.Context, request ListFailureClassesRequestObject) (ListFailureClassesResponseObject, error)
+	// CreateJoinToken Create a one-time token that lets a collector join a node pool.
+	// (POST /join-tokens)
+	CreateJoinToken(ctx context.Context, request CreateJoinTokenRequestObject) (CreateJoinTokenResponseObject, error)
 	// Login Log in with a username and password.
 	// (POST /login)
 	Login(ctx context.Context, request LoginRequestObject) (LoginResponseObject, error)
@@ -5081,6 +5771,250 @@ func (sh *strictHandler) PutBackupGroup(w http.ResponseWriter, r *http.Request, 
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(PutBackupGroupResponseObject); ok {
 		if err := validResponse.VisitPutBackupGroupResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CollectorClaim operation middleware
+func (sh *strictHandler) CollectorClaim(w http.ResponseWriter, r *http.Request) {
+	var request CollectorClaimRequestObject
+
+	var body CollectorClaimJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CollectorClaim(ctx, request.(CollectorClaimRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CollectorClaim")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CollectorClaimResponseObject); ok {
+		if err := validResponse.VisitCollectorClaimResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// RegisterCollector operation middleware
+func (sh *strictHandler) RegisterCollector(w http.ResponseWriter, r *http.Request) {
+	var request RegisterCollectorRequestObject
+
+	var body RegisterCollectorJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.RegisterCollector(ctx, request.(RegisterCollectorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "RegisterCollector")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(RegisterCollectorResponseObject); ok {
+		if err := validResponse.VisitRegisterCollectorResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CollectorComplete operation middleware
+func (sh *strictHandler) CollectorComplete(w http.ResponseWriter, r *http.Request, id ID) {
+	var request CollectorCompleteRequestObject
+
+	request.Id = id
+
+	var body CollectorCompleteJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CollectorComplete(ctx, request.(CollectorCompleteRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CollectorComplete")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CollectorCompleteResponseObject); ok {
+		if err := validResponse.VisitCollectorCompleteResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CollectorProgress operation middleware
+func (sh *strictHandler) CollectorProgress(w http.ResponseWriter, r *http.Request, id ID) {
+	var request CollectorProgressRequestObject
+
+	request.Id = id
+
+	var body CollectorProgressJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CollectorProgress(ctx, request.(CollectorProgressRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CollectorProgress")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CollectorProgressResponseObject); ok {
+		if err := validResponse.VisitCollectorProgressResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CollectorRelease operation middleware
+func (sh *strictHandler) CollectorRelease(w http.ResponseWriter, r *http.Request, id ID) {
+	var request CollectorReleaseRequestObject
+
+	request.Id = id
+
+	var body CollectorReleaseJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CollectorRelease(ctx, request.(CollectorReleaseRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CollectorRelease")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CollectorReleaseResponseObject); ok {
+		if err := validResponse.VisitCollectorReleaseResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CollectorRenew operation middleware
+func (sh *strictHandler) CollectorRenew(w http.ResponseWriter, r *http.Request, id ID) {
+	var request CollectorRenewRequestObject
+
+	request.Id = id
+
+	var body CollectorRenewJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CollectorRenew(ctx, request.(CollectorRenewRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CollectorRenew")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CollectorRenewResponseObject); ok {
+		if err := validResponse.VisitCollectorRenewResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListCollectors operation middleware
+func (sh *strictHandler) ListCollectors(w http.ResponseWriter, r *http.Request) {
+	var request ListCollectorsRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListCollectors(ctx, request.(ListCollectorsRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListCollectors")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListCollectorsResponseObject); ok {
+		if err := validResponse.VisitListCollectorsResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteCollector operation middleware
+func (sh *strictHandler) DeleteCollector(w http.ResponseWriter, r *http.Request, name Name) {
+	var request DeleteCollectorRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteCollector(ctx, request.(DeleteCollectorRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteCollector")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteCollectorResponseObject); ok {
+		if err := validResponse.VisitDeleteCollectorResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -5554,6 +6488,37 @@ func (sh *strictHandler) ListFailureClasses(w http.ResponseWriter, r *http.Reque
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListFailureClassesResponseObject); ok {
 		if err := validResponse.VisitListFailureClassesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateJoinToken operation middleware
+func (sh *strictHandler) CreateJoinToken(w http.ResponseWriter, r *http.Request) {
+	var request CreateJoinTokenRequestObject
+
+	var body CreateJoinTokenJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateJoinToken(ctx, request.(CreateJoinTokenRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateJoinToken")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateJoinTokenResponseObject); ok {
+		if err := validResponse.VisitCreateJoinTokenResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

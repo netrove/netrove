@@ -355,7 +355,7 @@ func deleteTokenCmd() *Command {
 }
 
 func getCmd() *Command {
-	sub := []*Command{getUsersCmd(), getTokensCmd(), getRunsCmd(), getVersionsCmd()}
+	sub := []*Command{getUsersCmd(), getTokensCmd(), getRunsCmd(), getVersionsCmd(), getCollectorsCmd()}
 	for _, r := range resources {
 		sub = append(sub, genericGetCmd(r))
 	}
@@ -365,12 +365,12 @@ func getCmd() *Command {
 func createCmd() *Command {
 	return &Command{Name: "create", Short: "Create a resource", Sub: []*Command{
 		createUserCmd(), createTokenCmd(), createDeviceCmd(), createCredentialCmd(),
-		createAccessProfileCmd(), createBackupGroupCmd(), createOutputGroupCmd(),
+		createAccessProfileCmd(), createBackupGroupCmd(), createOutputGroupCmd(), createJoinTokenCmd(),
 	}}
 }
 
 func deleteCmd() *Command {
-	sub := []*Command{deleteUserCmd(), deleteTokenCmd()}
+	sub := []*Command{deleteUserCmd(), deleteTokenCmd(), deleteCollectorCmd()}
 	for _, r := range resources {
 		if r.kind != "" {
 			sub = append(sub, genericDeleteCmd(r))

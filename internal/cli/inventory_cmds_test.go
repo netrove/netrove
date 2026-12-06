@@ -19,6 +19,7 @@ import (
 type cliHarness struct {
 	t    *testing.T
 	envs map[string]string
+	url  string
 }
 
 func newHarness(t *testing.T) *cliHarness {
@@ -36,7 +37,7 @@ func newHarnessWith(t *testing.T, cfg controller.Config) (*cliHarness, *controll
 	t.Cleanup(func() { _ = c.Close() })
 	srv := httptest.NewServer(c.Handler())
 	t.Cleanup(srv.Close)
-	h := &cliHarness{t: t, envs: map[string]string{"NETROVE_CONFIG": filepath.Join(t.TempDir(), "config.json")}}
+	h := &cliHarness{t: t, envs: map[string]string{"NETROVE_CONFIG": filepath.Join(t.TempDir(), "config.json")}, url: srv.URL}
 	h.ok("correct horse battery\n", "setup", "--server", srv.URL, "--code", c.SetupCode(), "--password-stdin")
 	return h, c
 }

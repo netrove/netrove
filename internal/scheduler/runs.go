@@ -246,3 +246,22 @@ var sqlErrNoRows = sql.ErrNoRows
 func (s *Scheduler) Log(ctx context.Context, runID string, after int) ([]runlog.Line, error) {
 	return runlog.List(ctx, s.db, runID, after)
 }
+
+// RunningByCollector counts running runs per collector.
+func (s *Scheduler) RunningByCollector(ctx context.Context) (map[string]int, error) {
+	rows, err := s.db.QueryContext(ctx, "SELECT collector, COUNT(*) FROM runs WHERE state = 'running' GROUP BY collector")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var c string
+		var n int
+		if err := rows.Scan(&c, &n); err != nil {
+			return nil, err
+		}
+		out[c] = n
+	}
+	return out, rows.Err()
+}

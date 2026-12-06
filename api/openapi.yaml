@@ -38,6 +38,10 @@ tags:
     description: Backup runs, manual backups and per-device backup controls.
   - name: versions
     description: Configuration history and diffs.
+  - name: collectors
+    description: Remote collectors and the join tokens that register them.
+  - name: collector-protocol
+    description: Called by collectors with their collector token, not by users.
 paths:
   /setup:
     get:
@@ -981,6 +985,167 @@ paths:
                 $ref: "#/components/schemas/FailureClassList"
         default:
           $ref: "#/components/responses/Problem"
+  /join-tokens:
+    post:
+      operationId: createJoinToken
+      tags: [collectors]
+      summary: Create a one-time token that lets a collector join a node pool.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JoinTokenRequest"
+      responses:
+        "201":
+          description: Created. The token is shown only in this response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JoinToken"
+        default:
+          $ref: "#/components/responses/Problem"
+  /collectors:
+    get:
+      operationId: listCollectors
+      tags: [collectors]
+      summary: List registered remote collectors.
+      responses:
+        "200":
+          description: Collectors.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CollectorList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /collectors/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    delete:
+      operationId: deleteCollector
+      tags: [collectors]
+      summary: Remove a collector and revoke its token.
+      description: Runs it holds are retried elsewhere once their leases expire.
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Problem"
+  /collector/register:
+    post:
+      operationId: registerCollector
+      tags: [collector-protocol]
+      summary: Register a collector with a join token.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: Registered. Keep the token; it is shown only once.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RegisterResponse"
+        default:
+          $ref: "#/components/responses/Problem"
+  /collector/claim:
+    post:
+      operationId: collectorClaim
+      tags: [collector-protocol]
+      summary: Lease queued backups. Waits up to waitSeconds for work.
+      description: Authenticated with the collector token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ClaimRequest"
+      responses:
+        "200":
+          description: Leases, possibly none.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClaimResponse"
+        default:
+          $ref: "#/components/responses/Problem"
+  /collector/runs/{id}/renew:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: collectorRenew
+      tags: [collector-protocol]
+      summary: Extend a lease. 409 when the lease was lost.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaseRef"
+      responses:
+        "204":
+          description: Renewed.
+        default:
+          $ref: "#/components/responses/Problem"
+  /collector/runs/{id}/progress:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: collectorProgress
+      tags: [collector-protocol]
+      summary: Report live progress; also extends the lease.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProgressReport"
+      responses:
+        "204":
+          description: Recorded.
+        default:
+          $ref: "#/components/responses/Problem"
+  /collector/runs/{id}/complete:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: collectorComplete
+      tags: [collector-protocol]
+      summary: Report a run's result. 409 when the lease was lost.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CompleteReport"
+      responses:
+        "204":
+          description: Recorded.
+        default:
+          $ref: "#/components/responses/Problem"
+  /collector/runs/{id}/release:
+    parameters:
+      - $ref: "#/components/parameters/ID"
+    post:
+      operationId: collectorRelease
+      tags: [collector-protocol]
+      summary: Give a run back to the queue without counting an attempt.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LeaseRef"
+      responses:
+        "204":
+          description: Released.
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   securitySchemes:
     bearerAuth:
@@ -1035,6 +1200,154 @@ components:
           schema:
             $ref: "#/components/schemas/Problem"
   schemas:
+    JoinTokenRequest:
+      type: object
+      required: [nodePool]
+      properties:
+        nodePool:
+          type: string
+          description: The pool the collector serves; access profiles pick pools by name.
+        expiresInSeconds:
+          type: integer
+          minimum: 60
+          maximum: 604800
+          default: 3600
+    JoinToken:
+      type: object
+      required: [token, nodePool, expiresAt]
+      properties:
+        token:
+          type: string
+          description: Shown only once.
+        nodePool:
+          type: string
+        expiresAt:
+          type: string
+          format: date-time
+        caCertSha256:
+          type: string
+          description: |
+            SHA-256 of the controller's TLS certificate. Collectors pin it, so a
+            self-signed certificate is safe to use.
+    Collector:
+      type: object
+      required: [name, nodePool, online, createdAt, lastSeenAt]
+      properties:
+        name:
+          type: string
+        nodePool:
+          type: string
+        version:
+          type: string
+        address:
+          type: string
+          description: The address the collector connects from.
+        online:
+          type: boolean
+          description: Seen within the last minute.
+        runningRuns:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        lastSeenAt:
+          type: string
+          format: date-time
+    CollectorList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Collector"
+    RegisterRequest:
+      type: object
+      required: [joinToken, name]
+      properties:
+        joinToken:
+          type: string
+        name:
+          type: string
+        version:
+          type: string
+    RegisterResponse:
+      type: object
+      required: [name, nodePool, token]
+      properties:
+        name:
+          type: string
+        nodePool:
+          type: string
+        token:
+          type: string
+          description: The collector's own token. Shown only once.
+    ClaimRequest:
+      type: object
+      required: [max]
+      properties:
+        max:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        waitSeconds:
+          type: integer
+          minimum: 0
+          maximum: 30
+          default: 20
+        version:
+          type: string
+    ClaimResponse:
+      type: object
+      required: [leases, leaseSeconds]
+      properties:
+        leases:
+          type: array
+          items:
+            $ref: "#/components/schemas/CollectorLease"
+        leaseSeconds:
+          type: integer
+          description: How long a lease lasts without renewal.
+    CollectorLease:
+      type: object
+      required: [runId, epoch, job]
+      properties:
+        runId:
+          type: string
+        epoch:
+          type: integer
+          format: int64
+        job:
+          type: object
+          additionalProperties: true
+          description: The backup job, including decrypted credentials. Internal protocol, versioned with the controller.
+    LeaseRef:
+      type: object
+      required: [epoch]
+      properties:
+        epoch:
+          type: integer
+          format: int64
+    ProgressReport:
+      type: object
+      required: [epoch, progress]
+      properties:
+        epoch:
+          type: integer
+          format: int64
+        progress:
+          type: object
+          additionalProperties: true
+    CompleteReport:
+      type: object
+      required: [epoch, result]
+      properties:
+        epoch:
+          type: integer
+          format: int64
+        result:
+          type: object
+          additionalProperties: true
     BackupRequest:
       type: object
       properties:
