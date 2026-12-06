@@ -40,11 +40,24 @@ Open https://localhost:8443. On first start Netrove creates a self-signed
 certificate; pass `--tls-cert` and `--tls-key` (or `NETROVE_TLS_CERT` and
 `NETROVE_TLS_KEY`) to use your own.
 
-The same binary is the CLI:
+Until the first admin exists, the controller prints a one-time setup code in
+its log (`docker logs netrove`). Use it to create the admin account, either
+in the browser or with the CLI that is built into the same binary:
 
 ```sh
-docker exec netrove netrove version --server https://localhost:8443 --insecure-skip-tls-verify
+docker exec -it netrove netrove setup --server https://localhost:8443 \
+  --insecure-skip-tls-verify --code ABCD-EFGH-JKLM
+docker exec -it netrove netrove whoami
 ```
+
+`netrove login` saves the server and session in `~/.config/netrove/config.json`.
+For scripts and monitoring, create an API token with
+`netrove create token NAME` and pass it as `NETROVE_TOKEN` or
+`Authorization: Bearer <token>`.
+
+Built-in roles: **viewer** reads configurations and status, **operator** can
+also run backups and manage devices, **admin** can also manage credentials,
+settings and users.
 
 ## Configuration
 

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/netrove/netrove/internal/apiserver"
+	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/buildinfo"
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/tlsutil"
@@ -41,12 +42,15 @@ func DefaultDatabaseURL(dataDir string) string {
 
 // Controller is a configured control plane.
 type Controller struct {
-	cfg     Config
-	log     *slog.Logger
-	ext     *ext.Registry
-	db      *store.DB
-	ready   atomic.Bool
-	started time.Time
+	cfg        Config
+	log        *slog.Logger
+	ext        *ext.Registry
+	db         *store.DB
+	auth       *auth.Service
+	instanceID string
+	setupCode  string
+	ready      atomic.Bool
+	started    time.Time
 }
 
 // New returns a control plane. Call Run to serve.
@@ -82,7 +86,7 @@ func (c *Controller) Handler() http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("GET /metrics", c.serveMetrics)
-	mux.Handle("/api/v1/", apiserver.New(c.log).Handler())
+	mux.Handle("/api/v1/", apiserver.New(apiserver.Deps{Log: c.log, Auth: c.auth}).Handler())
 	mux.Handle("/", http.FileServerFS(web.FS()))
 	for _, register := range c.ext.Routes {
 		register(mux)
@@ -109,9 +113,12 @@ func (c *Controller) serveMetrics(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(w, "netrove_start_time_seconds %d\n", c.started.Unix())
 }
 
-// Run opens and migrates the database, then serves until ctx is cancelled
-// and shuts down gracefully.
-func (c *Controller) Run(ctx context.Context) error {
+// Open connects to and migrates the database and builds the services.
+// Run calls it when it has not been called yet.
+func (c *Controller) Open(ctx context.Context) error {
+	if c.db != nil {
+		return nil
+	}
 	if c.cfg.DatabaseURL == "" {
 		c.cfg.DatabaseURL = DefaultDatabaseURL(c.cfg.DataDir)
 	}
@@ -119,15 +126,43 @@ func (c *Controller) Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	defer db.Close()
 	if _, err := db.Migrate(ctx); err != nil {
+		_ = db.Close()
 		return err
 	}
-	instanceID, err := db.SetSettingIfAbsent(ctx, "instance_id", newInstanceID())
+	c.instanceID, err = db.SetSettingIfAbsent(ctx, "instance_id", newInstanceID())
 	if err != nil {
+		_ = db.Close()
 		return fmt.Errorf("read instance ID: %w", err)
 	}
+	c.auth = auth.NewService(db)
+	c.setupCode, err = c.auth.NewSetupCode(ctx)
+	if err != nil {
+		_ = db.Close()
+		return fmt.Errorf("create setup code: %w", err)
+	}
 	c.db = db
+	return nil
+}
+
+// SetupCode returns the one-time setup code, or "" once setup is done.
+func (c *Controller) SetupCode() string { return c.setupCode }
+
+// Close releases the database.
+func (c *Controller) Close() error {
+	if c.db == nil {
+		return nil
+	}
+	return c.db.Close()
+}
+
+// Run opens the control plane if needed, serves until ctx is cancelled and
+// shuts down gracefully.
+func (c *Controller) Run(ctx context.Context) error {
+	if err := c.Open(ctx); err != nil {
+		return err
+	}
+	defer func() { _ = c.Close() }()
 
 	srv := &http.Server{
 		Handler:           c.Handler(),
@@ -157,7 +192,11 @@ func (c *Controller) Run(ctx context.Context) error {
 	c.log.Info("netrove controller started",
 		"version", bi.Version, "commit", bi.Commit, "edition", c.ext.Edition,
 		"url", fmt.Sprintf("%s://%s", scheme, displayAddr(ln.Addr())), "data_dir", c.cfg.DataDir,
-		"database", db.String(), "instance_id", instanceID)
+		"database", c.db.String(), "instance_id", c.instanceID)
+	if c.setupCode != "" {
+		c.log.Warn("first-time setup: open the URL above and enter the setup code, or run 'netrove setup'",
+			"url", fmt.Sprintf("%s://%s", scheme, displayAddr(ln.Addr())), "setup_code", c.setupCode)
+	}
 
 	errc := make(chan error, 1)
 	go func() {

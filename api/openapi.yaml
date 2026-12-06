@@ -12,14 +12,254 @@ info:
     url: https://www.apache.org/licenses/LICENSE-2.0
 servers:
   - url: /api/v1
+security:
+  - bearerAuth: []
+  - sessionCookie: []
 tags:
   - name: system
     description: Information about the running control plane.
+  - name: auth
+    description: First-time setup, login and API tokens.
+  - name: users
+    description: Local user accounts. Admin only.
 paths:
+  /setup:
+    get:
+      operationId: getSetupStatus
+      tags: [auth]
+      summary: Report whether first-time setup is still required.
+      security: []
+      responses:
+        "200":
+          description: Setup status.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SetupStatus"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: completeSetup
+      tags: [auth]
+      summary: Create the first admin account using the one-time setup code.
+      description: |
+        The setup code is printed in the control plane's log on first start.
+        It works once; afterwards this endpoint returns 409.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SetupRequest"
+      responses:
+        "201":
+          description: Admin created and logged in.
+          headers:
+            Set-Cookie:
+              description: The session cookie for the web UI.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        default:
+          $ref: "#/components/responses/Problem"
+  /login:
+    post:
+      operationId: login
+      tags: [auth]
+      summary: Log in with a username and password.
+      description: |
+        Returns a session token valid for 12 hours and also sets it as an
+        HTTP-only cookie for the web UI.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Logged in.
+          headers:
+            Set-Cookie:
+              description: The session cookie for the web UI.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Session"
+        default:
+          $ref: "#/components/responses/Problem"
+  /logout:
+    post:
+      operationId: logout
+      tags: [auth]
+      summary: Revoke the token or session used for this request.
+      responses:
+        "204":
+          description: Logged out.
+          headers:
+            Set-Cookie:
+              description: Clears the session cookie.
+              schema:
+                type: string
+        default:
+          $ref: "#/components/responses/Problem"
+  /whoami:
+    get:
+      operationId: whoami
+      tags: [auth]
+      summary: Describe the authenticated user.
+      responses:
+        "200":
+          description: The current user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        default:
+          $ref: "#/components/responses/Problem"
+  /tokens:
+    get:
+      operationId: listTokens
+      tags: [auth]
+      summary: List your API tokens.
+      responses:
+        "200":
+          description: Your tokens. Secrets are never returned.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenList"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createToken
+      tags: [auth]
+      summary: Create an API token for scripts, CI or monitoring.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenCreate"
+      responses:
+        "201":
+          description: Token created. The secret is shown only in this response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenCreated"
+        default:
+          $ref: "#/components/responses/Problem"
+  /tokens/{id}:
+    delete:
+      operationId: deleteToken
+      tags: [auth]
+      summary: Revoke one of your API tokens.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "204":
+          description: Revoked.
+        default:
+          $ref: "#/components/responses/Problem"
+  /users:
+    get:
+      operationId: listUsers
+      tags: [users]
+      summary: List local users.
+      responses:
+        "200":
+          description: Users.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UserList"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createUser
+      tags: [users]
+      summary: Create a local user.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserCreate"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        default:
+          $ref: "#/components/responses/Problem"
+  /users/{username}:
+    get:
+      operationId: getUser
+      tags: [users]
+      summary: Get a user.
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "200":
+          description: The user.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        default:
+          $ref: "#/components/responses/Problem"
+    patch:
+      operationId: updateUser
+      tags: [users]
+      summary: Change a user's role, password or disabled state.
+      description: Users may change their own password; everything else needs admin.
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UserUpdate"
+      responses:
+        "200":
+          description: Updated.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/User"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteUser
+      tags: [users]
+      summary: Delete a user and revoke all of their tokens.
+      parameters:
+        - $ref: "#/components/parameters/Username"
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Problem"
   /version:
     get:
       operationId: getVersion
       tags: [system]
+      security: []
       summary: Report the control plane version.
       responses:
         "200":
@@ -31,6 +271,22 @@ paths:
         default:
           $ref: "#/components/responses/Problem"
 components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: An API token (nrv_...) or a session token from /login.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: netrove_session
+  parameters:
+    Username:
+      name: username
+      in: path
+      required: true
+      schema:
+        type: string
   responses:
     Problem:
       description: An error, described as RFC 9457 Problem Details.
@@ -55,6 +311,157 @@ components:
         goVersion:
           type: string
           example: go1.26.0
+    Role:
+      type: string
+      description: |
+        Built-in role. viewer reads configurations and status; operator can
+        also run backups and manage devices; admin can also manage
+        credentials, settings and users.
+      enum: [viewer, operator, admin]
+    SetupStatus:
+      type: object
+      required: [required]
+      properties:
+        required:
+          type: boolean
+          description: True until the first admin account exists.
+    SetupRequest:
+      type: object
+      required: [setupCode, username, password]
+      properties:
+        setupCode:
+          type: string
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+    LoginRequest:
+      type: object
+      required: [username, password]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+    Session:
+      type: object
+      required: [token, expiresAt, user]
+      properties:
+        token:
+          type: string
+          description: 'Session token; send it as "Authorization: Bearer <token>".'
+        expiresAt:
+          type: string
+          format: date-time
+        user:
+          $ref: "#/components/schemas/User"
+    User:
+      type: object
+      required: [username, role, disabled, createdAt]
+      properties:
+        username:
+          type: string
+        role:
+          $ref: "#/components/schemas/Role"
+        disabled:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        lastLoginAt:
+          type: string
+          format: date-time
+    UserList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/User"
+    UserCreate:
+      type: object
+      required: [username, password, role]
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+        role:
+          $ref: "#/components/schemas/Role"
+    UserUpdate:
+      type: object
+      properties:
+        password:
+          type: string
+          format: password
+        currentPassword:
+          type: string
+          format: password
+          description: Required when changing your own password.
+        role:
+          $ref: "#/components/schemas/Role"
+        disabled:
+          type: boolean
+    Token:
+      type: object
+      required: [id, name, prefix, createdAt]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        prefix:
+          type: string
+          description: The first characters of the token, to recognize it.
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+        lastUsedAt:
+          type: string
+          format: date-time
+    TokenList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Token"
+    TokenCreate:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+        expiresInDays:
+          type: integer
+          minimum: 1
+          description: Omit for a token that never expires.
+    TokenCreated:
+      allOf:
+        - $ref: "#/components/schemas/Token"
+        - type: object
+          required: [token]
+          properties:
+            token:
+              type: string
+              description: The secret. It is not shown again.
+    FieldError:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          description: JSON path of the offending field, e.g. spec.port.
+        message:
+          type: string
     Problem:
       type: object
       description: RFC 9457 Problem Details.
@@ -72,3 +479,8 @@ components:
           type: string
         instance:
           type: string
+        errors:
+          type: array
+          description: Every validation error at once, not just the first.
+          items:
+            $ref: "#/components/schemas/FieldError"

@@ -57,7 +57,11 @@ func TestVersionClientOnly(t *testing.T) {
 }
 
 func TestVersionAgainstServer(t *testing.T) {
-	c := controller.New(controller.Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	c := controller.New(controller.Config{DataDir: t.TempDir()}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	if err := c.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
 	srv := httptest.NewServer(c.Handler())
 	defer srv.Close()
 
@@ -97,5 +101,60 @@ func TestAdminMigrate(t *testing.T) {
 	code, out, _ = run(t, envs, "admin", "migrate")
 	if code != 0 || !strings.Contains(out, "up to date") {
 		t.Fatalf("second migrate: code %d, out %q", code, out)
+	}
+}
+
+func TestLoginAndUserCommands(t *testing.T) {
+	c := controller.New(controller.Config{DataDir: t.TempDir()}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+	if err := c.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = c.Close() }()
+	srv := httptest.NewServer(c.Handler())
+	defer srv.Close()
+
+	envs := map[string]string{"NETROVE_CONFIG": t.TempDir() + "/config.json"}
+	runIn := func(stdin string, args ...string) (int, string, string) {
+		t.Helper()
+		var out, errb bytes.Buffer
+		env := &Env{Stdin: strings.NewReader(stdin), Stdout: &out, Stderr: &errb, Getenv: func(k string) string { return envs[k] }, Ext: ext.Default()}
+		return Main(context.Background(), env, args), out.String(), errb.String()
+	}
+
+	if code, _, errOut := runIn("", "whoami"); code != 2 || !strings.Contains(errOut, "netrove login") {
+		t.Fatalf("whoami before login: %d %q", code, errOut)
+	}
+	code, _, errOut := runIn("correct horse battery\n", "setup", "--server", srv.URL, "--code", c.SetupCode(), "--password-stdin")
+	if code != 0 {
+		t.Fatalf("setup: %d %q", code, errOut)
+	}
+	if code, out, _ := runIn("", "whoami"); code != 0 || !strings.Contains(out, "admin") {
+		t.Fatalf("whoami after setup: %d %q", code, out)
+	}
+	// Flags after the positional argument must work.
+	if code, out, errOut := runIn("another long password\n", "create", "user", "alice", "--role", "operator", "--password-stdin"); code != 0 || !strings.Contains(out, "operator") {
+		t.Fatalf("create user: %d %q %q", code, out, errOut)
+	}
+	if code, out, _ := runIn("", "get", "users", "-o", "json"); code != 0 || !strings.Contains(out, `"username": "alice"`) {
+		t.Fatalf("get users -o json: %d %q", code, out)
+	}
+	if code, out, _ := runIn("", "get", "users", "alice", "-o", "yaml"); code != 0 || !strings.Contains(out, "role: operator") {
+		t.Fatalf("get users alice -o yaml: %d %q", code, out)
+	}
+	code, out, _ := runIn("", "create", "token", "ci", "--expires-in-days", "7")
+	if code != 0 || !strings.HasPrefix(out, "nrv_") {
+		t.Fatalf("create token: %d %q", code, out)
+	}
+	if code, _, errOut := runIn("short\n", "create", "user", "bob", "--password-stdin"); code != 1 || !strings.Contains(errOut, "password: use at least 12 characters") {
+		t.Fatalf("invalid user: %d %q", code, errOut)
+	}
+	if code, out, _ := runIn("", "delete", "user", "alice"); code != 0 || !strings.Contains(out, "deleted") {
+		t.Fatalf("delete user: %d %q", code, out)
+	}
+	if code, _, _ := runIn("", "logout"); code != 0 {
+		t.Fatal("logout failed")
+	}
+	if code, _, errOut := runIn("", "whoami"); code != 1 || !strings.Contains(errOut, "Authentication required") {
+		t.Fatalf("whoami after logout: %d %q", code, errOut)
 	}
 }

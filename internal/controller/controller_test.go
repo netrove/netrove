@@ -18,7 +18,11 @@ import (
 
 func newTestServer(t *testing.T, reg *ext.Registry) *httptest.Server {
 	t.Helper()
-	c := New(Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), reg)
+	c := New(Config{DataDir: t.TempDir()}, slog.New(slog.NewTextHandler(io.Discard, nil)), reg)
+	if err := c.Open(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
 	c.ready.Store(true)
 	srv := httptest.NewServer(c.Handler())
 	t.Cleanup(srv.Close)
@@ -48,6 +52,8 @@ func TestEndpoints(t *testing.T) {
 		{"/readyz", 200, "text/plain", "ok"},
 		{"/metrics", 200, "text/plain", `netrove_build_info{`},
 		{"/api/v1/version", 200, "application/json", `"goVersion"`},
+		{"/api/v1/setup", 200, "application/json", `"required":true`},
+		{"/api/v1/whoami", 401, "application/problem+json", `"status":401`},
 		{"/api/v1/openapi.yaml", 200, "application/yaml", "openapi: 3"},
 		{"/api/v1/nope", 404, "application/problem+json", `"status":404`},
 		{"/", 200, "text/html", "Netrove"},
@@ -129,6 +135,9 @@ func TestRunMigratesServesAndShutsDown(t *testing.T) {
 	}
 	if id, err := c.db.GetSetting(ctx, "instance_id"); err != nil || len(id) != 32 {
 		t.Fatalf("instance_id = %q, %v", id, err)
+	}
+	if len(c.setupCode) != 14 {
+		t.Fatalf("setup code = %q, want XXXX-XXXX-XXXX", c.setupCode)
 	}
 	rec := httptest.NewRecorder()
 	c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/readyz", nil))

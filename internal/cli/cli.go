@@ -19,6 +19,7 @@ import (
 
 // Env is what a command can touch. Tests substitute their own.
 type Env struct {
+	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
 	Getenv func(string) string
@@ -55,6 +56,13 @@ func Root() *Command {
 			versionCmd(),
 			healthcheckCmd(),
 			adminCmd(),
+			setupCmd(),
+			loginCmd(),
+			logoutCmd(),
+			whoamiCmd(),
+			getCmd(),
+			createCmd(),
+			deleteCmd(),
 		},
 	}
 }
@@ -93,21 +101,36 @@ func (c *Command) execute(ctx context.Context, env *Env, path []string, args []s
 	if c.Flags != nil {
 		c.Flags(fs)
 	}
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			c.printHelp(env.Stdout, path, fs)
-			return flag.ErrHelp
+	// Flags may come before, between or after positional arguments, as in
+	// "netrove create user alice --role admin". "--" ends flag parsing.
+	var positional []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			if errors.Is(err, flag.ErrHelp) {
+				c.printHelp(env.Stdout, path, fs)
+				return flag.ErrHelp
+			}
+			return usageErrorf("%s", err)
 		}
-		return usageErrorf("%s", err)
+		args = fs.Args()
+		if len(args) == 0 {
+			break
+		}
+		if args[0] == "--" {
+			positional = append(positional, args[1:]...)
+			break
+		}
+		positional = append(positional, args[0])
+		args = args[1:]
 	}
 	if c.Run == nil {
 		c.printHelp(env.Stdout, path, fs)
-		if len(fs.Args()) > 0 {
-			return usageErrorf("unexpected arguments %q", fs.Args())
+		if len(positional) > 0 {
+			return usageErrorf("unexpected arguments %q", positional)
 		}
 		return nil
 	}
-	return c.Run(ctx, env, fs.Args())
+	return c.Run(ctx, env, positional)
 }
 
 func (c *Command) help(env *Env, path []string, args []string) error {
@@ -168,7 +191,7 @@ func (c *Command) printHelp(w io.Writer, path []string, fs *flag.FlagSet) {
 
 // DefaultEnv returns an Env bound to the real process.
 func DefaultEnv(reg *ext.Registry) *Env {
-	return &Env{Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Ext: reg}
+	return &Env{Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr, Getenv: os.Getenv, Ext: reg}
 }
 
 // envDefault returns the environment variable's value, or def when unset.

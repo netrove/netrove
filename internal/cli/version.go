@@ -2,44 +2,13 @@ package cli
 
 import (
 	"context"
-	"crypto/tls"
 	"encoding/json"
 	"flag"
 	"fmt"
-	"net/http"
-	"time"
 
 	"github.com/netrove/netrove/internal/buildinfo"
 	"github.com/netrove/netrove/pkg/client"
 )
-
-// clientFlags are the connection flags shared by every client command.
-type clientFlags struct {
-	server   string
-	insecure bool
-}
-
-func (f *clientFlags) register(fs *flag.FlagSet) {
-	fs.StringVar(&f.server, "server", "", "control plane URL, e.g. https://netrove.example.com:8443 (env NETROVE_SERVER)")
-	fs.BoolVar(&f.insecure, "insecure-skip-tls-verify", false, "accept any server certificate, e.g. the default self-signed one (env NETROVE_INSECURE_SKIP_TLS_VERIFY)")
-}
-
-// newClient builds an API client from flags and environment.
-func (f *clientFlags) newClient(env *Env) (*client.ClientWithResponses, error) {
-	server := f.server
-	if server == "" {
-		server = env.Getenv("NETROVE_SERVER")
-	}
-	if server == "" {
-		return nil, usageErrorf("no server given; pass --server or set NETROVE_SERVER")
-	}
-	transport := http.DefaultTransport.(*http.Transport).Clone()
-	if f.insecure || envBool(env, "NETROVE_INSECURE_SKIP_TLS_VERIFY") {
-		transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true} //nolint:gosec // explicit user opt-in
-	}
-	hc := &http.Client{Transport: transport, Timeout: 30 * time.Second}
-	return client.NewClientWithResponses(server+"/api/v1", client.WithHTTPClient(hc))
-}
 
 func versionCmd() *Command {
 	var (
@@ -66,7 +35,7 @@ func versionCmd() *Command {
 				Server *client.VersionInfo `json:"server,omitempty"`
 			}
 			res := result{Client: buildinfo.Get()}
-			if cf.server != "" || env.Getenv("NETROVE_SERVER") != "" {
+			if cf.configured(env) {
 				c, err := cf.newClient(env)
 				if err != nil {
 					return err
