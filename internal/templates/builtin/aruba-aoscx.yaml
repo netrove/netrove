@@ -1,0 +1,36 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: aruba-aoscx
+  description: HPE Aruba Networking CX switches running AOS-CX
+spec:
+  vendor: HPE Aruba Networking
+  platforms: [AOS-CX]
+  prompt: '(?m)^[\w.-]+(\([\w./-]+\))?[#>]\s?$'
+  enable:
+    when: '>\s?$'
+    send: enable
+    expect: '[Pp]assword:\s?$'
+  setup:
+    - no page
+  commands:
+    - run: show version
+      comment: true
+      filters:
+        - dropLines:
+            - '(?i)up ?time'
+    - run: show running-config
+      filters:
+        - dropLines:
+            - '^Current configuration:'
+        - maskSecrets:
+            preset: aoscx
+  errors:
+    - match: '(?m)^(Invalid input:|% Command incomplete)'
+      class: COMMAND_REJECTED
+    - match: '(?i)(Permission denied|not authorized)'
+      class: AUTHZ_DENIED
+  exit: exit
+  checks:
+    minBytes: 100
+    mustMatch: '^(hostname |!Version )'

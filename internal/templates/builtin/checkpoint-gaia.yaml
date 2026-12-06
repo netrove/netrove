@@ -1,0 +1,30 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: checkpoint-gaia
+  description: Check Point Gaia operating system settings (clish); security policy lives on the management server
+spec:
+  vendor: Check Point
+  platforms: [Gaia]
+  prompt: '(?m)^[\w.-]+(:\w+)?>\s?$'
+  setup:
+    - set clienv rows 0
+  commands:
+    - run: show version all
+      comment: true
+    - run: show configuration
+      filters:
+        - dropLines:
+            - '^# Exported by '
+        - maskSecrets:
+            preset: gaia
+  errors:
+    - match: '(?m)^(CLINFR\d+\s+Invalid command|Invalid command:)'
+      class: COMMAND_REJECTED
+    - match: '(?i)(permission denied|not authorized)'
+      class: AUTHZ_DENIED
+  commentPrefix: '# '
+  exit: exit
+  checks:
+    minBytes: 200
+    mustMatch: '^set hostname '

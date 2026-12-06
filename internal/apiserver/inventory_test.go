@@ -19,7 +19,7 @@ func TestInventoryAPI(t *testing.T) {
 			t.Fatalf("GET %s: %d %s", p, r.status, r.raw)
 		}
 	}
-	if r := e.do("GET", "/templates", vi, nil); r.status != 200 || len(r.body["items"].([]any)) != 6 {
+	if r := e.do("GET", "/templates", vi, nil); r.status != 200 || len(r.body["items"].([]any)) != 15 {
 		t.Fatalf("templates: %d %s", r.status, r.raw)
 	}
 	if r := e.do("GET", "/templates/junos", vi, nil); r.status != 200 || !strings.Contains(r.body["yaml"].(string), "kind: Template") {

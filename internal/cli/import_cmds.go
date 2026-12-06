@@ -18,6 +18,9 @@ import (
 var oxidizedModels = map[string]string{
 	"ios": "cisco-ios", "iosxe": "cisco-ios", "nxos": "cisco-nxos", "iosxr": "cisco-iosxr",
 	"asa": "cisco-asa", "junos": "junos", "eos": "arista-eos",
+	"panos": "paloalto-panos", "fortios": "fortinet-fortios", "aoscx": "aruba-aoscx", "tmos": "f5-bigip",
+	"gaiaos": "checkpoint-gaia", "os10": "dell-os10", "xos": "extreme-exos", "routeros": "mikrotik-routeros",
+	"linuxgeneric": "linux",
 }
 
 // csvColumns are the columns import understands; only name and address

@@ -44,6 +44,42 @@ var secretPresets = map[string][]string{
 		`(?m)(?:encrypted-password|authentication-key|secret|simple-password|pre-shared-key (?:ascii-text|hexadecimal)|key) "?(?P<secret>[^";\s]+)"?`,
 		`(?m)^\s*(?:set snmp )?community "?(?P<secret>[^";\s{]+)"?`,
 	},
+	// PAN-OS "show config running" (brace format).
+	"panos": {
+		`(?m)(?:^|\s)(?:phash|password-hash|secret|pre-shared-key|key|authentication-password|privacy-password|auth-password|priv-password|bind-password|community|api-key)\s+"?(?P<secret>[^";\s]+)"?;`,
+	},
+	// FortiOS "show": ENC values, passwords and private keys.
+	"fortios": {
+		`(?s)set private-key "(?P<secret>-----BEGIN[^"]*)"`,
+		`(?m)^\s*set [\w-]*(?:passw(?:or)?d|psksecret|secret|passphrase|history[01])[\w-]* (?:ENC )?"?(?P<secret>[^"\s]+)"?`,
+		`(?m)^\s*set (?:[\w-]+-)?key (?:ENC )?"?(?P<secret>[^"\s]+)"?`,
+	},
+	// AOS-CX: ciphertext and plaintext secrets.
+	"aoscx": {
+		`(?m)\b(?:password|key|secret|psk|auth-pass|priv-pass)(?: \w+)? (?:ciphertext|plaintext) (?P<secret>\S+)`,
+		`(?m)^\s*snmp-server community (?P<secret>\S+)`,
+	},
+	// F5 tmsh: values follow the property name on their own line.
+	"f5": {
+		`(?m)^\s*(?:passphrase|password|encrypted-password|secret|community-name|auth-password(?:-encrypted)?|privacy-password(?:-encrypted)?|bind-pw|private-key) (?P<secret>\S+)\s*$`,
+	},
+	// Check Point Gaia clish.
+	"gaia": {
+		`(?m)(?:password-hash|expert-password-hash|auth-pass-phrase(?:-hashed)?|privacy-pass-phrase(?:-hashed)?|shared-secret|secret) (?P<secret>\S+)`,
+		`(?m)^set snmp community (?P<secret>\S+)`,
+	},
+	// ExtremeXOS.
+	"exos": {
+		`(?m)\b(?:encrypted|shared-secret(?: encrypted)?|community(?: encrypted)?|authentication md5) "?(?P<secret>[^"\s]+)"?`,
+	},
+	// RouterOS /export (v7 hides most secrets already).
+	"routeros": {
+		`(?:password|secret|[\w-]*pre-shared-key|authentication-key|passphrase|private-key|psk)=(?P<secret>"[^"]*"|\S+)`,
+	},
+	// Configuration files on Linux hosts.
+	"linux": {
+		`(?m)^\s*(?:password|passwd|secret|psk|wpa-psk|key|pre-shared-key|auth-password)\s*[:= ]\s*"?(?P<secret>[^"\s]+)"?`,
+	},
 	// ASA and FTD.
 	"asa": {
 		`(?m)^\s*enable password (?P<secret>\S+)`,

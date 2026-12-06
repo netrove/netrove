@@ -68,7 +68,11 @@ func (t *Template) Render(outputs []string) (string, error) {
 
 // normalize converts line endings, removes trailing whitespace and the
 // backspace and carriage-return artifacts some devices emit when paging.
+// ansiRE matches terminal escape sequences such as colors.
+var ansiRE = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|[()][A-Za-z0-9]|[=>78])`)
+
 func normalize(s string) string {
+	s = ansiRE.ReplaceAllString(s, "")
 	s = strings.ReplaceAll(s, "\r\n", "\n")
 	lines := strings.Split(s, "\n")
 	for i, l := range lines {

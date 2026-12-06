@@ -1,0 +1,30 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: mikrotik-routeros
+  description: MikroTik routers and switches running RouterOS 6 or 7
+spec:
+  vendor: MikroTik
+  platforms: [RouterOS]
+  prompt: '(?m)^\[[^\]\r\n]+\][^\r\n>]*>\s?$'
+  commands:
+    - run: /system routerboard print
+      comment: true
+    - run: /export
+      filters:
+        # The first line carries the export time; keep only the version.
+        - replace:
+            pattern: '(?m)^# .* by (RouterOS .*)$'
+            with: '# $1'
+        - maskSecrets:
+            preset: routeros
+  errors:
+    - match: '(?m)^(bad command name|syntax error|expected end of command|input does not match)'
+      class: COMMAND_REJECTED
+    - match: '(?i)not enough permissions'
+      class: AUTHZ_DENIED
+  commentPrefix: '# '
+  exit: /quit
+  checks:
+    minBytes: 50
+    mustMatch: '^/'

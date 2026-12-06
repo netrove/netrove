@@ -84,7 +84,11 @@ Credentials are encrypted with a master key kept in `master.key` in the data
 directory (or `NETROVE_MASTER_KEY`); back it up separately from the database.
 
 Built-in templates: `cisco-ios`, `cisco-nxos`, `cisco-iosxr`, `cisco-asa`,
-`junos`, `arista-eos`.
+`junos`, `arista-eos`, `paloalto-panos`, `fortinet-fortios`, `aruba-aoscx`,
+`f5-bigip` (tmsh shell), `checkpoint-gaia` (Gaia OS settings, not policy),
+`dell-os10`, `extreme-exos`, `mikrotik-routeros` and `linux`. Run
+`netrove get templates` to list them and `netrove get template NAME -o yaml`
+for details.
 
 ## Configuration
 

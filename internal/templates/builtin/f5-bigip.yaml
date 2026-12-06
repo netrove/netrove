@@ -1,0 +1,29 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: f5-bigip
+  description: F5 BIG-IP, for accounts whose shell is tmsh
+spec:
+  vendor: F5
+  platforms: [BIG-IP, TMOS]
+  prompt: '(?m)^[\w.@-]+@\([\w.-]+\)(\([^)\r\n]*\))*#\s?$'
+  setup:
+    - modify cli preference pager disabled display-threshold 0
+    - cd /
+  commands:
+    - run: show sys version
+      comment: true
+    - run: show running-config recursive
+      filters:
+        - maskSecrets:
+            preset: f5
+  errors:
+    - match: '(?m)^Syntax Error:'
+      class: COMMAND_REJECTED
+    - match: '(?i)(not authorized|permission denied|insufficient privileges)'
+      class: AUTHZ_DENIED
+  commentPrefix: '# '
+  exit: quit
+  checks:
+    minBytes: 200
+    mustMatch: '^(sys|net|ltm|auth) '

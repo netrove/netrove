@@ -1,0 +1,34 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: linux
+  description: Generic Linux hosts, such as servers and white-box switches; backs up common network and SSH settings
+spec:
+  vendor: Linux
+  platforms: [Linux]
+  prompt: '(?m)^[\w.@:~/()\[\] -]*[$#]\s?$'
+  setup:
+    - export LANG=C LC_ALL=C PAGER=cat SYSTEMD_PAGER=cat TERM=dumb
+  commands:
+    - run: cat /etc/os-release
+      comment: true
+    - run: uname -srm
+      comment: true
+    - run: ip -br address
+      comment: true
+    - run: ip route show table all
+      comment: true
+    # tail prints a "==> file <==" header before each file; files that do
+    # not exist or cannot be read are skipped silently.
+    - run: tail -n +1 /etc/hostname /etc/hosts /etc/resolv.conf /etc/fstab /etc/sysctl.conf /etc/ssh/sshd_config /etc/network/interfaces /etc/netplan/*.yaml /etc/frr/frr.conf 2>/dev/null
+      filters:
+        - maskSecrets:
+            preset: linux
+  errors:
+    - match: '(?m): command not found$'
+      class: COMMAND_REJECTED
+  commentPrefix: '# '
+  exit: exit
+  checks:
+    minBytes: 20
+    mustMatch: '^==> /etc/'

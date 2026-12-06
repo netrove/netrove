@@ -1,0 +1,45 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: fortinet-fortios
+  description: Fortinet FortiGate firewalls running FortiOS
+spec:
+  vendor: Fortinet
+  platforms: [FortiOS]
+  prompt: '(?m)^[\w.-]+( \([\w.-]+\))? [#$]\s?$'
+  # FortiOS has no per-session paging switch; changing "config system
+  # console" would alter the configuration, so --More-- prompts are answered
+  # instead.
+  commands:
+    - run: get system status
+      comment: true
+      filters:
+        - dropLines:
+            - '(?i)^[\w /()-]*(db|database|model|engine|definitions)\s*:'
+            - '^System time:'
+            - '^Uptime:'
+            - '^Last reboot reason:'
+            - '^Current HA mode:'
+            - '^Cluster uptime:'
+    - run: show
+      filters:
+        - dropLines:
+            - '^#conf_file_ver='
+        # The header names whoever ran the backup; drop that part.
+        - replace:
+            pattern: ':user=[^:\s]+'
+            with: ''
+        # FortiOS re-encrypts ENC values with a new salt on every display,
+        # so masking them also keeps the diff quiet.
+        - maskSecrets:
+            preset: fortios
+  errors:
+    - match: '(?m)^(Unknown action 0|command parse error|Command fail\. Return code -61)'
+      class: COMMAND_REJECTED
+    - match: '(?i)permission denied'
+      class: AUTHZ_DENIED
+  commentPrefix: '#'
+  exit: exit
+  checks:
+    minBytes: 200
+    mustMatch: '^#config-version='

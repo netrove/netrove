@@ -59,6 +59,10 @@ var errClosed = errors.New("the device closed the connection")
 // forgot to disable paging.
 var pagerRE = regexp.MustCompile(`(?i)(--\s*more\s*--|<--- more --->|press any key to continue)\s*$`)
 
+// ansiRE matches terminal escape sequences, such as the colors RouterOS
+// and Linux shells put in their prompts.
+var ansiRE = regexp.MustCompile(`\x1b(?:\[[0-9;?]*[ -/]*[@-~]|[()][A-Za-z0-9]|[=>78])`)
+
 // waitFor reads until the last line of the unconsumed text matches re or
 // any of also. It returns the consumed text and which pattern matched
 // (0 for re, i+1 for also[i]).
@@ -125,7 +129,7 @@ func (t *terminal) send(line string) error {
 // lastLine returns the text after the final newline, without trailing
 // carriage returns or the spaces some devices print after a prompt.
 func lastLine(s string) string {
-	s = strings.TrimRight(s, "\r")
+	s = strings.TrimRight(ansiRE.ReplaceAllString(s, ""), "\r")
 	if i := strings.LastIndexByte(s, '\n'); i >= 0 {
 		s = s[i+1:]
 	}

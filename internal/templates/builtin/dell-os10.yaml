@@ -1,0 +1,36 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: dell-os10
+  description: Dell PowerSwitch switches running SmartFabric OS10
+spec:
+  vendor: Dell
+  platforms: [OS10, SmartFabric OS10]
+  prompt: '(?m)^[\w.-]+(\([\w./-]+\))?[#>]\s?$'
+  setup:
+    - terminal length 0
+  commands:
+    - run: show version
+      comment: true
+      filters:
+        - dropLines:
+            - '^Up Time:'
+    - run: show inventory
+      comment: true
+    - run: show running-configuration
+      filters:
+        - dropLines:
+            - '^! Version '
+        - maskSecrets:
+            preset: cisco
+            patterns:
+              - '(?m)^\s*system-user \S+ password (?P<secret>\S+)'
+  errors:
+    - match: '% Error: (Unrecognized command|Invalid input)'
+      class: COMMAND_REJECTED
+    - match: '(?i)% Error: (permission denied|not authorized)'
+      class: AUTHZ_DENIED
+  exit: exit
+  checks:
+    minBytes: 100
+    mustMatch: '^interface '

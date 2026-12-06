@@ -1,0 +1,32 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: extreme-exos
+  description: Extreme Networks switches running ExtremeXOS (Switch Engine)
+spec:
+  vendor: Extreme Networks
+  platforms: [EXOS, Switch Engine]
+  # "* " marks unsaved changes; "(Slot-1) " appears on stacks.
+  prompt: '(?m)^(\* )?(\([\w -]+\) )?[\w.-]+\.\d+ [#>]\s?$'
+  setup:
+    - disable clipaging
+  commands:
+    - run: show version
+      comment: true
+      filters:
+        - dropLines:
+            - '(?i)uptime'
+    - run: show configuration
+      filters:
+        - maskSecrets:
+            preset: exos
+  errors:
+    - match: '% Invalid input detected'
+      class: COMMAND_REJECTED
+    - match: '(?i)Permission denied'
+      class: AUTHZ_DENIED
+  commentPrefix: '# '
+  exit: exit
+  checks:
+    minBytes: 100
+    mustMatch: '^# Module '

@@ -16,6 +16,9 @@ linters:
       - path: _test\.go
         linters: [gosec, bodyclose]
   settings:
+    misspell:
+      ignore-rules:
+        - routeros
     errcheck:
       exclude-functions:
         - fmt.Fprint

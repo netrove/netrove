@@ -1,0 +1,35 @@
+apiVersion: netrove.io/v1alpha1
+kind: Template
+metadata:
+  name: paloalto-panos
+  description: Palo Alto Networks firewalls and Panorama running PAN-OS
+spec:
+  vendor: Palo Alto Networks
+  platforms: [PAN-OS, Panorama]
+  prompt: '(?m)^[\w.-]+@[\w.-]+(\([\w-]+\))?[>#]\s?$'
+  setup:
+    - set cli pager off
+  commands:
+    - run: show system info
+      comment: true
+      filters:
+        # Dynamic content (threat, antivirus, URL, App-ID) updates several
+        # times a day; keeping it would record a change on every backup.
+        - dropLines:
+            - '^(uptime|time):'
+            - '^(av|threat|wildfire|wildfire-rt|wf-private|url-filtering|url-db|app|global-protect-datafile|global-protect-clientless-vpn|device-dictionary|logdb)-(version|release-date):'
+            - '^(operational-mode|cloud-mode|vm-cap-tier|vm-cores|vm-mem|vm-license|vm-mode):'
+    - run: show config running
+      filters:
+        - maskSecrets:
+            preset: panos
+  errors:
+    - match: '(?m)^(Unknown command:|Invalid syntax\.)'
+      class: COMMAND_REJECTED
+    - match: '(?i)^(Server error : )?(permission denied|access denied)'
+      class: AUTHZ_DENIED
+  commentPrefix: '# '
+  exit: exit
+  checks:
+    minBytes: 200
+    mustMatch: '^config\s*\{'
