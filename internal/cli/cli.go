@@ -65,6 +65,7 @@ func Root() *Command {
 			createCmd(),
 			deleteCmd(),
 			applyCmd(),
+			importCmd(),
 			describeCmd(),
 			backupCmd(),
 			logsCmd(),
