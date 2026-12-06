@@ -42,6 +42,7 @@ func controllerCmd() *Command {
 			fill(&cfg.Listen, "NETROVE_LISTEN", ":8443")
 			fill(&cfg.DataDir, "NETROVE_DATA_DIR", "/data")
 			fill(&cfg.DatabaseURL, "NETROVE_DATABASE_URL", controller.DefaultDatabaseURL(cfg.DataDir))
+			cfg.MasterKey = env.Getenv("NETROVE_MASTER_KEY")
 			fill(&cfg.TLSCert, "NETROVE_TLS_CERT", "")
 			fill(&cfg.TLSKey, "NETROVE_TLS_KEY", "")
 			fill(&logFormat, "NETROVE_LOG_FORMAT", "json")

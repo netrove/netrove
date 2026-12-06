@@ -28,9 +28,10 @@ type Env struct {
 
 // Command is one node of the command tree.
 type Command struct {
-	Name  string
-	Short string // one line, shown in the parent's help
-	Usage string // arguments after the command path, e.g. "[flags] NAME"
+	Name    string
+	Aliases []string
+	Short   string // one line, shown in the parent's help
+	Usage   string // arguments after the command path, e.g. "[flags] NAME"
 	// Flags declares flags on fs; it runs before parsing.
 	Flags func(fs *flag.FlagSet)
 	// Run executes the command with the remaining positional arguments.
@@ -63,6 +64,7 @@ func Root() *Command {
 			getCmd(),
 			createCmd(),
 			deleteCmd(),
+			applyCmd(),
 		},
 	}
 }
@@ -88,10 +90,8 @@ func (c *Command) execute(ctx context.Context, env *Env, path []string, args []s
 		if args[0] == "help" {
 			return c.help(env, path, args[1:])
 		}
-		for _, s := range c.Sub {
-			if s.Name == args[0] {
-				return s.execute(ctx, env, path, args[1:])
-			}
+		if s := c.find(args[0]); s != nil {
+			return s.execute(ctx, env, path, args[1:])
 		}
 		return usageErrorf("unknown command %q for %q; run '%s --help'", args[0], strings.Join(path, " "), strings.Join(path, " "))
 	}
@@ -133,15 +133,24 @@ func (c *Command) execute(ctx context.Context, env *Env, path []string, args []s
 	return c.Run(ctx, env, positional)
 }
 
+func (c *Command) find(name string) *Command {
+	for _, s := range c.Sub {
+		if s.Name == name {
+			return s
+		}
+		for _, a := range s.Aliases {
+			if a == name {
+				return s
+			}
+		}
+	}
+	return nil
+}
+
 func (c *Command) help(env *Env, path []string, args []string) error {
 	cur := c
 	for _, a := range args {
-		var next *Command
-		for _, s := range cur.Sub {
-			if s.Name == a {
-				next = s
-			}
-		}
+		next := cur.find(a)
 		if next == nil {
 			return usageErrorf("unknown help topic %q", strings.Join(args, " "))
 		}

@@ -1,0 +1,406 @@
+// Package inventory manages the objects that decide whether and how a
+// device is backed up: devices, access profiles, credentials, backup groups
+// and output groups. Templates live in package templates.
+//
+// A device is ready once it has a template, an access profile with at least
+// one credential, a backup group and an output group.
+package inventory
+
+import (
+	"fmt"
+	"net"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/netrove/netrove/internal/validate"
+)
+
+// Default object names, created on first start.
+const (
+	DefaultAccessProfile = "default"
+	DefaultBackupGroup   = "daily"
+	DefaultOutputGroup   = "default"
+)
+
+// Meta is common to every object.
+type Meta struct {
+	Name        string            `json:"name"`
+	Description string            `json:"description,omitempty"`
+	Labels      map[string]string `json:"labels,omitempty"`
+	CreatedAt   time.Time         `json:"createdAt"`
+	UpdatedAt   time.Time         `json:"updatedAt"`
+	// Version increments on every change. Zero on input means "don't check".
+	Version int64 `json:"resourceVersion,string"`
+}
+
+// Object pairs metadata with a spec.
+type Object[S any] struct {
+	Meta Meta
+	Spec S
+}
+
+var (
+	nameRE       = regexp.MustCompile(`^[a-z0-9]([a-z0-9._-]{0,61}[a-z0-9])?$`)
+	labelKeyRE   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9._/-]{0,61}[A-Za-z0-9])?$`)
+	hostnameRE   = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]{0,252}[A-Za-z0-9])?$`)
+	groupRE      = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+	nameAdvice   = "use 1 to 63 lowercase letters, digits, '.', '_' or '-', starting and ending with a letter or digit"
+	refAdviceFmt = "%s %q does not exist; create it first or pick one of: %s"
+)
+
+func validateMeta(v *validate.Errors, m Meta) {
+	if !nameRE.MatchString(m.Name) {
+		v.Add("metadata.name", "%s", nameAdvice)
+	}
+	if len(m.Description) > 1000 {
+		v.Add("metadata.description", "use at most 1000 characters")
+	}
+	for k, val := range m.Labels {
+		if !labelKeyRE.MatchString(k) {
+			v.Add("metadata.labels."+k, "label keys use letters, digits, '.', '_', '/' or '-'")
+		}
+		if len(val) > 255 {
+			v.Add("metadata.labels."+k, "label values use at most 255 characters")
+		}
+	}
+}
+
+// CredentialSpec is the non-secret part of a credential.
+type CredentialSpec struct {
+	Username string `json:"username,omitempty"`
+}
+
+// CredentialSecrets holds decrypted secrets. On update, a nil field keeps the
+// stored value and a pointer to "" removes it.
+type CredentialSecrets struct {
+	Password             *string
+	PrivateKey           *string
+	PrivateKeyPassphrase *string
+	EnablePassword       *string
+}
+
+// Credential is a credential with flags saying which secrets are set.
+type Credential struct {
+	Object[CredentialSpec]
+	HasPassword, HasPrivateKey, HasEnablePassword bool
+	UsedBy                                        []string
+}
+
+// AccessProfileSpec says how to connect to devices.
+type AccessProfileSpec struct {
+	Protocol              string   `json:"protocol"`
+	Port                  int      `json:"port"`
+	Credentials           []string `json:"credentials"`
+	LegacyAlgorithms      bool     `json:"legacyAlgorithms"`
+	ConnectTimeoutSeconds int      `json:"connectTimeoutSeconds"`
+	CommandTimeoutSeconds int      `json:"commandTimeoutSeconds"`
+	NodePool              string   `json:"nodePool"`
+}
+
+// Default fills unset fields.
+func (s *AccessProfileSpec) Default() {
+	if s.Protocol == "" {
+		s.Protocol = "ssh"
+	}
+	if s.Port == 0 {
+		s.Port = 22
+	}
+	if s.Credentials == nil {
+		s.Credentials = []string{}
+	}
+	if s.ConnectTimeoutSeconds == 0 {
+		s.ConnectTimeoutSeconds = 15
+	}
+	if s.CommandTimeoutSeconds == 0 {
+		s.CommandTimeoutSeconds = 120
+	}
+	if s.NodePool == "" {
+		s.NodePool = "default"
+	}
+}
+
+func (s *AccessProfileSpec) validate(v *validate.Errors) {
+	if s.Protocol != "ssh" {
+		v.Add("spec.protocol", "only ssh is supported in this release")
+	}
+	if s.Port < 1 || s.Port > 65535 {
+		v.Add("spec.port", "use a TCP port from 1 to 65535")
+	}
+	seen := map[string]bool{}
+	for i, c := range s.Credentials {
+		if seen[c] {
+			v.Add(fmt.Sprintf("spec.credentials[%d]", i), "%q is listed twice", c)
+		}
+		seen[c] = true
+	}
+	if s.ConnectTimeoutSeconds < 1 || s.ConnectTimeoutSeconds > 300 {
+		v.Add("spec.connectTimeoutSeconds", "use 1 to 300 seconds")
+	}
+	if s.CommandTimeoutSeconds < 1 || s.CommandTimeoutSeconds > 3600 {
+		v.Add("spec.commandTimeoutSeconds", "use 1 to 3600 seconds")
+	}
+	if !nameRE.MatchString(s.NodePool) {
+		v.Add("spec.nodePool", "%s", nameAdvice)
+	}
+}
+
+// Schedule says when a backup group runs. Exactly one of Every and DailyAt.
+type Schedule struct {
+	Every    string `json:"every,omitempty"`
+	DailyAt  string `json:"dailyAt,omitempty"`
+	Timezone string `json:"timezone"`
+}
+
+// Interval returns Every as a duration (zero for daily schedules).
+func (s Schedule) Interval() time.Duration {
+	d, _ := time.ParseDuration(s.Every)
+	return d
+}
+
+// Location returns the schedule's time zone.
+func (s Schedule) Location() *time.Location {
+	loc, err := time.LoadLocation(s.Timezone)
+	if err != nil {
+		return time.UTC
+	}
+	return loc
+}
+
+// RetryPolicy controls retries of retryable failures.
+type RetryPolicy struct {
+	Attempts       int    `json:"attempts"`
+	InitialBackoff string `json:"initialBackoff"`
+	MaxBackoff     string `json:"maxBackoff"`
+}
+
+// BreakerPolicy controls the per-device circuit breaker.
+type BreakerPolicy struct {
+	ConsecutiveFailures int    `json:"consecutiveFailures"`
+	OpenFor             string `json:"openFor"`
+}
+
+// BackupGroupSpec says when and how devices are backed up.
+type BackupGroupSpec struct {
+	Schedule    Schedule      `json:"schedule"`
+	Concurrency int           `json:"concurrency"`
+	Priority    int           `json:"priority"`
+	Paused      bool          `json:"paused"`
+	Retry       RetryPolicy   `json:"retry"`
+	Breaker     BreakerPolicy `json:"breaker"`
+}
+
+// Default fills unset fields.
+func (s *BackupGroupSpec) Default() {
+	if s.Schedule.Every == "" && s.Schedule.DailyAt == "" {
+		s.Schedule.DailyAt = "02:00"
+	}
+	if s.Schedule.Timezone == "" {
+		s.Schedule.Timezone = "UTC"
+	}
+	if s.Concurrency == 0 {
+		s.Concurrency = 16
+	}
+	if s.Retry.Attempts == 0 {
+		s.Retry.Attempts = 3
+	}
+	if s.Retry.InitialBackoff == "" {
+		s.Retry.InitialBackoff = "30s"
+	}
+	if s.Retry.MaxBackoff == "" {
+		s.Retry.MaxBackoff = "10m"
+	}
+	if s.Breaker.ConsecutiveFailures == 0 {
+		s.Breaker.ConsecutiveFailures = 5
+	}
+	if s.Breaker.OpenFor == "" {
+		s.Breaker.OpenFor = "1h"
+	}
+}
+
+var dailyAtRE = regexp.MustCompile(`^([01]\d|2[0-3]):[0-5]\d$`)
+
+func validDuration(v *validate.Errors, field, s string, min, max time.Duration) time.Duration {
+	d, err := time.ParseDuration(s)
+	if err != nil {
+		v.Add(field, "use a duration such as 30s, 10m or 4h")
+		return 0
+	}
+	if d < min || d > max {
+		v.Add(field, "use a duration from %s to %s", min, max)
+	}
+	return d
+}
+
+func (s *BackupGroupSpec) validate(v *validate.Errors) {
+	switch {
+	case s.Schedule.Every != "" && s.Schedule.DailyAt != "":
+		v.Add("spec.schedule", "set either every or dailyAt, not both")
+	case s.Schedule.Every != "":
+		validDuration(v, "spec.schedule.every", s.Schedule.Every, 5*time.Minute, 31*24*time.Hour)
+	case !dailyAtRE.MatchString(s.Schedule.DailyAt):
+		v.Add("spec.schedule.dailyAt", "use a 24-hour time such as 02:00")
+	}
+	if _, err := time.LoadLocation(s.Schedule.Timezone); err != nil || s.Schedule.Timezone == "Local" {
+		v.Add("spec.schedule.timezone", "use an IANA time zone such as America/Chicago or UTC")
+	}
+	if s.Concurrency < 1 || s.Concurrency > 1000 {
+		v.Add("spec.concurrency", "use 1 to 1000")
+	}
+	if s.Retry.Attempts < 1 || s.Retry.Attempts > 10 {
+		v.Add("spec.retry.attempts", "use 1 to 10 attempts")
+	}
+	initial := validDuration(v, "spec.retry.initialBackoff", s.Retry.InitialBackoff, time.Second, time.Hour)
+	maxB := validDuration(v, "spec.retry.maxBackoff", s.Retry.MaxBackoff, time.Second, 6*time.Hour)
+	if initial > 0 && maxB > 0 && maxB < initial {
+		v.Add("spec.retry.maxBackoff", "must not be shorter than initialBackoff")
+	}
+	if s.Breaker.ConsecutiveFailures < 1 || s.Breaker.ConsecutiveFailures > 1000 {
+		v.Add("spec.breaker.consecutiveFailures", "use 1 to 1000")
+	}
+	validDuration(v, "spec.breaker.openFor", s.Breaker.OpenFor, time.Minute, 7*24*time.Hour)
+}
+
+// GitTarget writes versions to a git repository.
+type GitTarget struct {
+	Repository       string `json:"repository"`
+	Layout           string `json:"layout"`
+	Remote           string `json:"remote,omitempty"`
+	RemoteBranch     string `json:"remoteBranch"`
+	RemoteCredential string `json:"remoteCredential,omitempty"`
+	AuthorName       string `json:"authorName"`
+	AuthorEmail      string `json:"authorEmail"`
+}
+
+// Git layouts, matching Oxidized's.
+const (
+	LayoutFlat             = "flat"
+	LayoutSingleRepoGroups = "single-repo-groups"
+	LayoutRepoPerGroup     = "repo-per-group"
+)
+
+// OutputTarget is one destination. Exactly one type is set.
+type OutputTarget struct {
+	Name string     `json:"name"`
+	Git  *GitTarget `json:"git,omitempty"`
+}
+
+// OutputGroupSpec lists destinations for new versions.
+type OutputGroupSpec struct {
+	Targets []OutputTarget `json:"targets"`
+}
+
+// Default fills unset fields.
+func (s *OutputGroupSpec) Default() {
+	if s.Targets == nil {
+		s.Targets = []OutputTarget{}
+	}
+	for i := range s.Targets {
+		if g := s.Targets[i].Git; g != nil {
+			if g.Repository == "" {
+				g.Repository = s.Targets[i].Name
+			}
+			if g.Layout == "" {
+				g.Layout = LayoutFlat
+			}
+			if g.RemoteBranch == "" {
+				g.RemoteBranch = "main"
+			}
+			if g.AuthorName == "" {
+				g.AuthorName = "Netrove"
+			}
+			if g.AuthorEmail == "" {
+				g.AuthorEmail = "netrove@localhost"
+			}
+		}
+	}
+}
+
+func (s *OutputGroupSpec) validate(v *validate.Errors) {
+	names := map[string]bool{}
+	repos := map[string]bool{}
+	for i, t := range s.Targets {
+		p := fmt.Sprintf("spec.targets[%d]", i)
+		if !nameRE.MatchString(t.Name) {
+			v.Add(p+".name", "%s", nameAdvice)
+		}
+		if names[t.Name] {
+			v.Add(p+".name", "%q is used by another target in this group", t.Name)
+		}
+		names[t.Name] = true
+		if t.Git == nil {
+			v.Add(p, "set a target type; this release supports git")
+			continue
+		}
+		g := t.Git
+		if !nameRE.MatchString(g.Repository) {
+			v.Add(p+".git.repository", "%s", nameAdvice)
+		}
+		if repos[g.Repository] {
+			v.Add(p+".git.repository", "two targets in one group cannot write to the same repository")
+		}
+		repos[g.Repository] = true
+		switch g.Layout {
+		case LayoutFlat, LayoutSingleRepoGroups, LayoutRepoPerGroup:
+		default:
+			v.Add(p+".git.layout", "use flat, single-repo-groups or repo-per-group")
+		}
+		if g.RemoteCredential != "" && g.Remote == "" {
+			v.Add(p+".git.remoteCredential", "set remote too, or remove remoteCredential")
+		}
+		if !strings.Contains(g.AuthorEmail, "@") {
+			v.Add(p+".git.authorEmail", "use an email address")
+		}
+	}
+}
+
+// DeviceSpec describes a device and its four assignments.
+type DeviceSpec struct {
+	Address       string `json:"address"`
+	Port          int    `json:"port,omitempty"`
+	Template      string `json:"template"`
+	AccessProfile string `json:"accessProfile"`
+	BackupGroup   string `json:"backupGroup"`
+	OutputGroup   string `json:"outputGroup"`
+	Group         string `json:"group,omitempty"`
+	Enabled       *bool  `json:"enabled,omitempty"`
+}
+
+// IsEnabled reports whether backups are enabled (the default).
+func (s DeviceSpec) IsEnabled() bool { return s.Enabled == nil || *s.Enabled }
+
+// Default fills unset assignments with the default objects.
+func (s *DeviceSpec) Default() {
+	if s.AccessProfile == "" {
+		s.AccessProfile = DefaultAccessProfile
+	}
+	if s.BackupGroup == "" {
+		s.BackupGroup = DefaultBackupGroup
+	}
+	if s.OutputGroup == "" {
+		s.OutputGroup = DefaultOutputGroup
+	}
+	if s.Enabled == nil {
+		t := true
+		s.Enabled = &t
+	}
+}
+
+func (s *DeviceSpec) validate(v *validate.Errors) {
+	addr := strings.TrimSpace(s.Address)
+	switch {
+	case addr == "":
+		v.Add("spec.address", "is required: a hostname or IP address")
+	case net.ParseIP(addr) == nil && !hostnameRE.MatchString(addr):
+		v.Add("spec.address", "use a hostname or an IP address without a port")
+	}
+	if s.Port != 0 && (s.Port < 1 || s.Port > 65535) {
+		v.Add("spec.port", "use a TCP port from 1 to 65535")
+	}
+	if s.Template == "" {
+		v.Add("spec.template", "is required in this release, e.g. cisco-ios")
+	}
+	if s.Group != "" && !groupRE.MatchString(s.Group) {
+		v.Add("spec.group", "use letters, digits, '.', '_' or '-'")
+	}
+}

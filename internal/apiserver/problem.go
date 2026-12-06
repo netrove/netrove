@@ -9,6 +9,7 @@ import (
 
 	"github.com/netrove/netrove/internal/apigen"
 	"github.com/netrove/netrove/internal/auth"
+	"github.com/netrove/netrove/internal/inventory"
 	"github.com/netrove/netrove/internal/validate"
 )
 
@@ -43,7 +44,13 @@ func toProblem(err error) problem {
 		}
 		return p
 	}
+	var inUse *inventory.InUseError
+	if errors.As(err, &inUse) {
+		return problem{status: http.StatusConflict, title: "In use", detail: err.Error()}
+	}
 	switch {
+	case errors.Is(err, inventory.ErrConflict):
+		return problem{status: http.StatusConflict, title: "Conflict", detail: err.Error()}
 	case errors.Is(err, errAuthRequired), errors.Is(err, auth.ErrUnauthenticated):
 		return problem{status: http.StatusUnauthorized, title: "Authentication required", detail: "send an API token as 'Authorization: Bearer <token>' or log in"}
 	case errors.Is(err, auth.ErrInvalidCredentials):
@@ -54,7 +61,7 @@ func toProblem(err error) problem {
 		return problem{status: http.StatusForbidden, title: "Forbidden", detail: err.Error()}
 	case errors.Is(err, auth.ErrNotFound):
 		return problem{status: http.StatusNotFound, title: "Not found", detail: err.Error()}
-	case errors.Is(err, auth.ErrExists):
+	case errors.Is(err, auth.ErrExists), errors.Is(err, inventory.ErrExists):
 		return problem{status: http.StatusConflict, title: "Already exists", detail: err.Error()}
 	case errors.Is(err, auth.ErrSetupDone), errors.Is(err, auth.ErrLastAdmin):
 		return problem{status: http.StatusConflict, title: "Conflict", detail: err.Error()}

@@ -22,6 +22,18 @@ tags:
     description: First-time setup, login and API tokens.
   - name: users
     description: Local user accounts. Admin only.
+  - name: devices
+    description: Devices to back up. Each is assigned a template, an access profile, a backup group and an output group.
+  - name: templates
+    description: How to log in to a kind of device and which commands produce its configuration.
+  - name: access-profiles
+    description: "How to connect to devices: protocol, port, credential chain and collector pool."
+  - name: credentials
+    description: Encrypted login details, referenced by access profiles.
+  - name: backup-groups
+    description: When devices are backed up, with queueing, retry and circuit breaker settings.
+  - name: output-groups
+    description: Where new configuration versions are delivered.
 paths:
   /setup:
     get:
@@ -270,6 +282,471 @@ paths:
                 $ref: "#/components/schemas/VersionInfo"
         default:
           $ref: "#/components/responses/Problem"
+  /credentials:
+    get:
+      operationId: listCredentials
+      tags: [credentials]
+      summary: List credentials.
+      responses:
+        "200":
+          description: The credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CredentialList"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createCredential
+      tags: [credentials]
+      summary: Create a credential.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credential"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+        default:
+          $ref: "#/components/responses/Problem"
+  /credentials/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getCredential
+      tags: [credentials]
+      summary: Get one.
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: putCredential
+      tags: [credentials]
+      summary: Create or replace.
+      description: |
+        Creates the object when it does not exist (201) and replaces it
+        otherwise (200). When metadata.resourceVersion is set, the call fails
+        with 409 if the object changed since that version was read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Credential"
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Credential"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteCredential
+      tags: [credentials]
+      summary: Delete. Fails with 409 while other objects still use it.
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Problem"
+  /access-profiles:
+    get:
+      operationId: listAccessProfiles
+      tags: [access-profiles]
+      summary: List access profiles.
+      responses:
+        "200":
+          description: The access profiles.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessProfileList"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createAccessProfile
+      tags: [access-profiles]
+      summary: Create a access profile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessProfile"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessProfile"
+        default:
+          $ref: "#/components/responses/Problem"
+  /access-profiles/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getAccessProfile
+      tags: [access-profiles]
+      summary: Get one.
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessProfile"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: putAccessProfile
+      tags: [access-profiles]
+      summary: Create or replace.
+      description: |
+        Creates the object when it does not exist (201) and replaces it
+        otherwise (200). When metadata.resourceVersion is set, the call fails
+        with 409 if the object changed since that version was read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AccessProfile"
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessProfile"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessProfile"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteAccessProfile
+      tags: [access-profiles]
+      summary: Delete. Fails with 409 while other objects still use it.
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Problem"
+  /backup-groups:
+    get:
+      operationId: listBackupGroups
+      tags: [backup-groups]
+      summary: List backup groups.
+      responses:
+        "200":
+          description: The backup groups.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupGroupList"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createBackupGroup
+      tags: [backup-groups]
+      summary: Create a backup group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupGroup"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupGroup"
+        default:
+          $ref: "#/components/responses/Problem"
+  /backup-groups/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getBackupGroup
+      tags: [backup-groups]
+      summary: Get one.
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupGroup"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: putBackupGroup
+      tags: [backup-groups]
+      summary: Create or replace.
+      description: |
+        Creates the object when it does not exist (201) and replaces it
+        otherwise (200). When metadata.resourceVersion is set, the call fails
+        with 409 if the object changed since that version was read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/BackupGroup"
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupGroup"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BackupGroup"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteBackupGroup
+      tags: [backup-groups]
+      summary: Delete. Fails with 409 while other objects still use it.
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Problem"
+  /output-groups:
+    get:
+      operationId: listOutputGroups
+      tags: [output-groups]
+      summary: List output groups.
+      responses:
+        "200":
+          description: The output groups.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutputGroupList"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createOutputGroup
+      tags: [output-groups]
+      summary: Create a output group.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutputGroup"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutputGroup"
+        default:
+          $ref: "#/components/responses/Problem"
+  /output-groups/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getOutputGroup
+      tags: [output-groups]
+      summary: Get one.
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutputGroup"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: putOutputGroup
+      tags: [output-groups]
+      summary: Create or replace.
+      description: |
+        Creates the object when it does not exist (201) and replaces it
+        otherwise (200). When metadata.resourceVersion is set, the call fails
+        with 409 if the object changed since that version was read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutputGroup"
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutputGroup"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutputGroup"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteOutputGroup
+      tags: [output-groups]
+      summary: Delete. Fails with 409 while other objects still use it.
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Problem"
+  /devices:
+    get:
+      operationId: listDevices
+      tags: [devices]
+      summary: List devices.
+      responses:
+        "200":
+          description: The devices.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeviceList"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createDevice
+      tags: [devices]
+      summary: Create a device.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Device"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        default:
+          $ref: "#/components/responses/Problem"
+  /devices/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getDevice
+      tags: [devices]
+      summary: Get one.
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: putDevice
+      tags: [devices]
+      summary: Create or replace.
+      description: |
+        Creates the object when it does not exist (201) and replaces it
+        otherwise (200). When metadata.resourceVersion is set, the call fails
+        with 409 if the object changed since that version was read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Device"
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Device"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteDevice
+      tags: [devices]
+      summary: Delete. Fails with 409 while other objects still use it.
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Problem"
+  /templates:
+    get:
+      operationId: listTemplates
+      tags: [templates]
+      summary: List device templates.
+      responses:
+        "200":
+          description: Templates.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateList"
+        default:
+          $ref: "#/components/responses/Problem"
+  /templates/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getTemplate
+      tags: [templates]
+      summary: Get a template and its YAML definition.
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateDetail"
+        default:
+          $ref: "#/components/responses/Problem"
 components:
   securitySchemes:
     bearerAuth:
@@ -281,6 +758,12 @@ components:
       in: cookie
       name: netrove_session
   parameters:
+    Name:
+      name: name
+      in: path
+      required: true
+      schema:
+        type: string
     Username:
       name: username
       in: path
@@ -311,6 +794,405 @@ components:
         goVersion:
           type: string
           example: go1.26.0
+    ObjectMeta:
+      type: object
+      required: [name]
+      properties:
+        name:
+          type: string
+          description: Unique name; lowercase letters, digits, '.', '_' and '-'.
+        description:
+          type: string
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+          readOnly: true
+        updatedAt:
+          type: string
+          format: date-time
+          readOnly: true
+        resourceVersion:
+          type: string
+          description: Changes on every update. Send it back to detect conflicting edits.
+    CredentialSpec:
+      type: object
+      description: |
+        Login details for devices. Secrets are write-only: responses never
+        contain them. When replacing a credential, omit a secret to keep it
+        and send an empty string to remove it.
+      properties:
+        username:
+          type: string
+        password:
+          type: string
+          format: password
+          writeOnly: true
+        privateKey:
+          type: string
+          description: SSH private key in PEM or OpenSSH format.
+          writeOnly: true
+        privateKeyPassphrase:
+          type: string
+          format: password
+          writeOnly: true
+        enablePassword:
+          type: string
+          format: password
+          writeOnly: true
+    CredentialStatus:
+      type: object
+      readOnly: true
+      required: [hasPassword, hasPrivateKey, hasEnablePassword, usedBy]
+      properties:
+        hasPassword:
+          type: boolean
+        hasPrivateKey:
+          type: boolean
+        hasEnablePassword:
+          type: boolean
+        usedBy:
+          type: array
+          description: Access profiles that use this credential.
+          items:
+            type: string
+    Credential:
+      type: object
+      required: [metadata, spec]
+      properties:
+        kind:
+          type: string
+          example: Credential
+        metadata:
+          $ref: "#/components/schemas/ObjectMeta"
+        spec:
+          $ref: "#/components/schemas/CredentialSpec"
+        status:
+          $ref: "#/components/schemas/CredentialStatus"
+    CredentialList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Credential"
+    AccessProfileSpec:
+      type: object
+      description: How Netrove connects to a device.
+      properties:
+        protocol:
+          type: string
+          enum: [ssh]
+          default: ssh
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          default: 22
+        credentials:
+          type: array
+          description: Credential names, tried in order until one logs in.
+          items:
+            type: string
+        legacyAlgorithms:
+          type: boolean
+          description: Also offer old SSH algorithms (diffie-hellman-group1-sha1, ssh-rsa, CBC ciphers) for old devices.
+        connectTimeoutSeconds:
+          type: integer
+          minimum: 1
+          maximum: 300
+          default: 15
+        commandTimeoutSeconds:
+          type: integer
+          minimum: 1
+          maximum: 3600
+          default: 120
+        nodePool:
+          type: string
+          description: Collector node pool that reaches these devices.
+          default: default
+    UsageStatus:
+      type: object
+      readOnly: true
+      required: [devices]
+      properties:
+        devices:
+          type: integer
+          description: Number of devices assigned to this object.
+    AccessProfile:
+      type: object
+      required: [metadata, spec]
+      properties:
+        kind:
+          type: string
+          example: AccessProfile
+        metadata:
+          $ref: "#/components/schemas/ObjectMeta"
+        spec:
+          $ref: "#/components/schemas/AccessProfileSpec"
+        status:
+          $ref: "#/components/schemas/UsageStatus"
+    AccessProfileList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessProfile"
+    Schedule:
+      type: object
+      description: Set exactly one of every or dailyAt.
+      properties:
+        every:
+          type: string
+          description: Interval such as 1h, 4h or 24h (at least 5m). Start times are spread across the interval.
+          example: 4h
+        dailyAt:
+          type: string
+          description: Local time HH:MM in timezone. Start times are spread over the following 30 minutes.
+          example: "02:00"
+        timezone:
+          type: string
+          description: IANA time zone such as America/Chicago.
+          default: UTC
+    RetryPolicy:
+      type: object
+      properties:
+        attempts:
+          type: integer
+          minimum: 1
+          maximum: 10
+          default: 3
+          description: Total attempts for retryable failures, including the first.
+        initialBackoff:
+          type: string
+          default: 30s
+        maxBackoff:
+          type: string
+          default: 10m
+    BreakerPolicy:
+      type: object
+      properties:
+        consecutiveFailures:
+          type: integer
+          minimum: 1
+          default: 5
+          description: Failed runs in a row that pause a device's backups.
+        openFor:
+          type: string
+          default: 1h
+          description: How long to wait before one probe run.
+    BackupGroupSpec:
+      type: object
+      description: When devices are backed up and how the queue behaves.
+      properties:
+        schedule:
+          $ref: "#/components/schemas/Schedule"
+        concurrency:
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 16
+          description: Maximum backups running at once for this group.
+        priority:
+          type: integer
+          default: 0
+          description: Higher runs first when collectors are busy.
+        paused:
+          type: boolean
+        retry:
+          $ref: "#/components/schemas/RetryPolicy"
+        breaker:
+          $ref: "#/components/schemas/BreakerPolicy"
+    BackupGroup:
+      type: object
+      required: [metadata, spec]
+      properties:
+        kind:
+          type: string
+          example: BackupGroup
+        metadata:
+          $ref: "#/components/schemas/ObjectMeta"
+        spec:
+          $ref: "#/components/schemas/BackupGroupSpec"
+        status:
+          $ref: "#/components/schemas/UsageStatus"
+    BackupGroupList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/BackupGroup"
+    GitTarget:
+      type: object
+      properties:
+        repository:
+          type: string
+          description: Local repository name under the data directory. Defaults to the target name.
+        layout:
+          type: string
+          enum: [flat, single-repo-groups, repo-per-group]
+          default: flat
+          description: Directory layout, matching Oxidized's three git layouts.
+        remote:
+          type: string
+          description: Optional remote URL to push to after each commit.
+        remoteBranch:
+          type: string
+          default: main
+        remoteCredential:
+          type: string
+          description: Credential used to push (password or token over HTTPS, key over SSH).
+        authorName:
+          type: string
+          default: Netrove
+        authorEmail:
+          type: string
+          default: netrove@localhost
+    OutputTarget:
+      type: object
+      required: [name]
+      description: One destination. Set exactly one type; v0.1 supports git.
+      properties:
+        name:
+          type: string
+        git:
+          $ref: "#/components/schemas/GitTarget"
+    OutputGroupSpec:
+      type: object
+      properties:
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutputTarget"
+    OutputGroup:
+      type: object
+      required: [metadata, spec]
+      properties:
+        kind:
+          type: string
+          example: OutputGroup
+        metadata:
+          $ref: "#/components/schemas/ObjectMeta"
+        spec:
+          $ref: "#/components/schemas/OutputGroupSpec"
+        status:
+          $ref: "#/components/schemas/UsageStatus"
+    OutputGroupList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutputGroup"
+    DeviceSpec:
+      type: object
+      required: [address]
+      properties:
+        address:
+          type: string
+          description: Hostname or IP address.
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+          description: Overrides the access profile's port.
+        template:
+          type: string
+          description: Template name, e.g. cisco-ios.
+        accessProfile:
+          type: string
+          default: default
+        backupGroup:
+          type: string
+          default: daily
+        outputGroup:
+          type: string
+          default: default
+        group:
+          type: string
+          description: Group name used by git layouts with groups (as in Oxidized).
+        enabled:
+          type: boolean
+          default: true
+    DeviceStatus:
+      type: object
+      readOnly: true
+      required: [ready, problems]
+      properties:
+        ready:
+          type: boolean
+          description: True when the device has everything it needs to be backed up.
+        problems:
+          type: array
+          description: What keeps the device from being ready, and how to fix it.
+          items:
+            type: string
+    Device:
+      type: object
+      required: [metadata, spec]
+      properties:
+        kind:
+          type: string
+          example: Device
+        metadata:
+          $ref: "#/components/schemas/ObjectMeta"
+        spec:
+          $ref: "#/components/schemas/DeviceSpec"
+        status:
+          $ref: "#/components/schemas/DeviceStatus"
+    DeviceList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Device"
+    TemplateSummary:
+      type: object
+      required: [name, vendor, source]
+      properties:
+        name:
+          type: string
+        description:
+          type: string
+        vendor:
+          type: string
+        platforms:
+          type: array
+          items:
+            type: string
+        source:
+          type: string
+          enum: [builtin, custom]
+        devices:
+          type: integer
+    TemplateList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateSummary"
+    TemplateDetail:
+      allOf:
+        - $ref: "#/components/schemas/TemplateSummary"
+        - type: object
+          required: [yaml]
+          properties:
+            yaml:
+              type: string
+              description: The template definition.
     Role:
       type: string
       description: |

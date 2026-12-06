@@ -212,7 +212,7 @@ func printUsers(env *Env, out *outputFlag, v any, users []client.User) error {
 }
 
 func getUsersCmd() *Command {
-	return resourceCmd("users", "List users, or show one", "[NAME]", nil,
+	return withAliases(resourceCmd("users", "List users, or show one", "[NAME]", nil,
 		func(ctx context.Context, env *Env, c *client.ClientWithResponses, out *outputFlag, args []string) error {
 			if len(args) == 1 {
 				resp, err := c.GetUserWithResponse(ctx, args[0])
@@ -232,11 +232,16 @@ func getUsersCmd() *Command {
 				return apiError(resp.Status(), resp.ApplicationproblemJSONDefault, resp.Body)
 			}
 			return printUsers(env, out, resp.JSON200, resp.JSON200.Items)
-		})
+		}), "user")
+}
+
+func withAliases(c *Command, aliases ...string) *Command {
+	c.Aliases = aliases
+	return c
 }
 
 func getTokensCmd() *Command {
-	return resourceCmd("tokens", "List your API tokens", "", nil,
+	return withAliases(resourceCmd("tokens", "List your API tokens", "", nil,
 		func(ctx context.Context, env *Env, c *client.ClientWithResponses, out *outputFlag, _ []string) error {
 			resp, err := c.ListTokensWithResponse(ctx)
 			if err != nil {
@@ -251,7 +256,7 @@ func getTokensCmd() *Command {
 					fmt.Fprintf(tw, "%s\t%s\t%s…\t%s\t%s\t%s\n", t.Id, t.Name, t.Prefix, fmtTime(&t.CreatedAt), fmtTime(t.ExpiresAt), fmtTime(t.LastUsedAt))
 				}
 			})
-		})
+		}), "token")
 }
 
 func createUserCmd() *Command {
@@ -350,13 +355,26 @@ func deleteTokenCmd() *Command {
 }
 
 func getCmd() *Command {
-	return &Command{Name: "get", Short: "List or show resources", Sub: []*Command{getUsersCmd(), getTokensCmd()}}
+	sub := []*Command{getUsersCmd(), getTokensCmd()}
+	for _, r := range resources {
+		sub = append(sub, genericGetCmd(r))
+	}
+	return &Command{Name: "get", Short: "List or show resources", Sub: sub}
 }
 
 func createCmd() *Command {
-	return &Command{Name: "create", Short: "Create a resource", Sub: []*Command{createUserCmd(), createTokenCmd()}}
+	return &Command{Name: "create", Short: "Create a resource", Sub: []*Command{
+		createUserCmd(), createTokenCmd(), createDeviceCmd(), createCredentialCmd(),
+		createAccessProfileCmd(), createBackupGroupCmd(), createOutputGroupCmd(),
+	}}
 }
 
 func deleteCmd() *Command {
-	return &Command{Name: "delete", Short: "Delete a resource", Sub: []*Command{deleteUserCmd(), deleteTokenCmd()}}
+	sub := []*Command{deleteUserCmd(), deleteTokenCmd()}
+	for _, r := range resources {
+		if r.kind != "" {
+			sub = append(sub, genericDeleteCmd(r))
+		}
+	}
+	return &Command{Name: "delete", Short: "Delete a resource", Sub: sub}
 }

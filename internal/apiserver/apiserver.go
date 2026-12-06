@@ -15,6 +15,7 @@ import (
 	"github.com/netrove/netrove/internal/apigen"
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/buildinfo"
+	"github.com/netrove/netrove/internal/inventory"
 )
 
 // SessionCookie is the name of the web UI's session cookie.
@@ -27,8 +28,9 @@ const CSRFHeader = "X-Netrove-Request"
 
 // Deps are the services the API is built on.
 type Deps struct {
-	Log  *slog.Logger
-	Auth *auth.Service
+	Log       *slog.Logger
+	Auth      *auth.Service
+	Inventory *inventory.Service
 }
 
 // Server implements apigen.StrictServerInterface.

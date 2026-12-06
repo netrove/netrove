@@ -13,8 +13,11 @@ import (
 
 	"github.com/netrove/netrove/api"
 	"github.com/netrove/netrove/internal/auth"
+	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/secrets"
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/store/storetest"
+	"github.com/netrove/netrove/internal/templates"
 )
 
 const pw = "correct horse battery"
@@ -38,7 +41,16 @@ func newEnv(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	a := auth.NewService(db)
-	srv := httptest.NewServer(New(Deps{Auth: a}).Handler())
+	box, _ := secrets.New(bytes.Repeat([]byte{1}, secrets.KeyLen))
+	reg, err := templates.NewRegistry()
+	if err != nil {
+		t.Fatal(err)
+	}
+	inv := inventory.NewService(db, box, reg)
+	if err := inv.EnsureDefaults(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(New(Deps{Auth: a, Inventory: inv}).Handler())
 	t.Cleanup(srv.Close)
 	return &env{t: t, srv: srv, auth: a, db: db}
 }

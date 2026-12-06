@@ -1,0 +1,534 @@
+package apiserver
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strconv"
+
+	"github.com/netrove/netrove/internal/apigen"
+	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/templates"
+)
+
+func ptr[T any](v T) *T { return &v }
+
+// convert copies between API and domain types that share JSON field names.
+func convert(src, dst any) error {
+	b, err := json.Marshal(src)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(b, dst)
+}
+
+func toMeta(m inventory.Meta) apigen.ObjectMeta {
+	out := apigen.ObjectMeta{Name: m.Name, CreatedAt: &m.CreatedAt, UpdatedAt: &m.UpdatedAt, ResourceVersion: ptr(strconv.FormatInt(m.Version, 10))}
+	if m.Description != "" {
+		out.Description = &m.Description
+	}
+	if len(m.Labels) > 0 {
+		out.Labels = &m.Labels
+	}
+	return out
+}
+
+func fromMeta(m apigen.ObjectMeta) inventory.Meta {
+	out := inventory.Meta{Name: m.Name}
+	if m.Description != nil {
+		out.Description = *m.Description
+	}
+	if m.Labels != nil {
+		out.Labels = *m.Labels
+	}
+	if m.ResourceVersion != nil {
+		out.Version, _ = strconv.ParseInt(*m.ResourceVersion, 10, 64)
+	}
+	return out
+}
+
+// matchName rejects a body whose name differs from the URL's.
+func matchName(bodyName, urlName string) error {
+	if bodyName != urlName {
+		return problem{status: http.StatusBadRequest, title: "Name mismatch",
+			detail: fmt.Sprintf("metadata.name %q does not match %q in the URL; objects cannot be renamed", bodyName, urlName)}
+	}
+	return nil
+}
+
+// ListAccessProfiles implements GET.
+func (s *Server) ListAccessProfiles(ctx context.Context, _ apigen.ListAccessProfilesRequestObject) (apigen.ListAccessProfilesResponseObject, error) {
+	objs, err := s.Inventory.ListAccessProfiles(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := s.Inventory.AccessProfileDeviceCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]apigen.AccessProfile, 0, len(objs))
+	for _, o := range objs {
+		items = append(items, toAccessProfile(o, counts[o.Meta.Name]))
+	}
+	return apigen.ListAccessProfiles200JSONResponse{Items: items}, nil
+}
+
+// GetAccessProfile implements GET by name.
+func (s *Server) GetAccessProfile(ctx context.Context, r apigen.GetAccessProfileRequestObject) (apigen.GetAccessProfileResponseObject, error) {
+	o, err := s.Inventory.GetAccessProfile(ctx, r.Name)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := s.Inventory.AccessProfileDeviceCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetAccessProfile200JSONResponse(toAccessProfile(o, counts[o.Meta.Name])), nil
+}
+
+func (s *Server) saveAccessProfile(ctx context.Context, body *apigen.AccessProfile, name string, mode inventory.WriteMode) (apigen.AccessProfile, bool, error) {
+	if body == nil {
+		return apigen.AccessProfile{}, false, errNoBody
+	}
+	if name != "" {
+		if err := matchName(body.Metadata.Name, name); err != nil {
+			return apigen.AccessProfile{}, false, err
+		}
+	}
+	o := inventory.Object[inventory.AccessProfileSpec]{Meta: fromMeta(body.Metadata)}
+	if err := convert(body.Spec, &o.Spec); err != nil {
+		return apigen.AccessProfile{}, false, err
+	}
+	saved, created, err := s.Inventory.PutAccessProfile(ctx, o, mode)
+	if err != nil {
+		return apigen.AccessProfile{}, false, err
+	}
+	counts, err := s.Inventory.AccessProfileDeviceCounts(ctx)
+	if err != nil {
+		return apigen.AccessProfile{}, false, err
+	}
+	return toAccessProfile(saved, counts[saved.Meta.Name]), created, nil
+}
+
+// CreateAccessProfile implements POST.
+func (s *Server) CreateAccessProfile(ctx context.Context, r apigen.CreateAccessProfileRequestObject) (apigen.CreateAccessProfileResponseObject, error) {
+	out, _, err := s.saveAccessProfile(ctx, r.Body, "", inventory.CreateOnly)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.CreateAccessProfile201JSONResponse(out), nil
+}
+
+// PutAccessProfile implements PUT.
+func (s *Server) PutAccessProfile(ctx context.Context, r apigen.PutAccessProfileRequestObject) (apigen.PutAccessProfileResponseObject, error) {
+	out, created, err := s.saveAccessProfile(ctx, r.Body, r.Name, inventory.Upsert)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		return apigen.PutAccessProfile201JSONResponse(out), nil
+	}
+	return apigen.PutAccessProfile200JSONResponse(out), nil
+}
+
+// DeleteAccessProfile implements DELETE.
+func (s *Server) DeleteAccessProfile(ctx context.Context, r apigen.DeleteAccessProfileRequestObject) (apigen.DeleteAccessProfileResponseObject, error) {
+	if err := s.Inventory.DeleteAccessProfile(ctx, r.Name); err != nil {
+		return nil, err
+	}
+	return apigen.DeleteAccessProfile204Response{}, nil
+}
+
+func toAccessProfile(o inventory.Object[inventory.AccessProfileSpec], devices int) apigen.AccessProfile {
+	out := apigen.AccessProfile{Kind: ptr("AccessProfile"), Metadata: toMeta(o.Meta), Status: &apigen.UsageStatus{Devices: devices}}
+	_ = convert(o.Spec, &out.Spec)
+	return out
+}
+
+// ListBackupGroups implements GET.
+func (s *Server) ListBackupGroups(ctx context.Context, _ apigen.ListBackupGroupsRequestObject) (apigen.ListBackupGroupsResponseObject, error) {
+	objs, err := s.Inventory.ListBackupGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := s.Inventory.BackupGroupDeviceCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]apigen.BackupGroup, 0, len(objs))
+	for _, o := range objs {
+		items = append(items, toBackupGroup(o, counts[o.Meta.Name]))
+	}
+	return apigen.ListBackupGroups200JSONResponse{Items: items}, nil
+}
+
+// GetBackupGroup implements GET by name.
+func (s *Server) GetBackupGroup(ctx context.Context, r apigen.GetBackupGroupRequestObject) (apigen.GetBackupGroupResponseObject, error) {
+	o, err := s.Inventory.GetBackupGroup(ctx, r.Name)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := s.Inventory.BackupGroupDeviceCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetBackupGroup200JSONResponse(toBackupGroup(o, counts[o.Meta.Name])), nil
+}
+
+func (s *Server) saveBackupGroup(ctx context.Context, body *apigen.BackupGroup, name string, mode inventory.WriteMode) (apigen.BackupGroup, bool, error) {
+	if body == nil {
+		return apigen.BackupGroup{}, false, errNoBody
+	}
+	if name != "" {
+		if err := matchName(body.Metadata.Name, name); err != nil {
+			return apigen.BackupGroup{}, false, err
+		}
+	}
+	o := inventory.Object[inventory.BackupGroupSpec]{Meta: fromMeta(body.Metadata)}
+	if err := convert(body.Spec, &o.Spec); err != nil {
+		return apigen.BackupGroup{}, false, err
+	}
+	saved, created, err := s.Inventory.PutBackupGroup(ctx, o, mode)
+	if err != nil {
+		return apigen.BackupGroup{}, false, err
+	}
+	counts, err := s.Inventory.BackupGroupDeviceCounts(ctx)
+	if err != nil {
+		return apigen.BackupGroup{}, false, err
+	}
+	return toBackupGroup(saved, counts[saved.Meta.Name]), created, nil
+}
+
+// CreateBackupGroup implements POST.
+func (s *Server) CreateBackupGroup(ctx context.Context, r apigen.CreateBackupGroupRequestObject) (apigen.CreateBackupGroupResponseObject, error) {
+	out, _, err := s.saveBackupGroup(ctx, r.Body, "", inventory.CreateOnly)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.CreateBackupGroup201JSONResponse(out), nil
+}
+
+// PutBackupGroup implements PUT.
+func (s *Server) PutBackupGroup(ctx context.Context, r apigen.PutBackupGroupRequestObject) (apigen.PutBackupGroupResponseObject, error) {
+	out, created, err := s.saveBackupGroup(ctx, r.Body, r.Name, inventory.Upsert)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		return apigen.PutBackupGroup201JSONResponse(out), nil
+	}
+	return apigen.PutBackupGroup200JSONResponse(out), nil
+}
+
+// DeleteBackupGroup implements DELETE.
+func (s *Server) DeleteBackupGroup(ctx context.Context, r apigen.DeleteBackupGroupRequestObject) (apigen.DeleteBackupGroupResponseObject, error) {
+	if err := s.Inventory.DeleteBackupGroup(ctx, r.Name); err != nil {
+		return nil, err
+	}
+	return apigen.DeleteBackupGroup204Response{}, nil
+}
+
+func toBackupGroup(o inventory.Object[inventory.BackupGroupSpec], devices int) apigen.BackupGroup {
+	out := apigen.BackupGroup{Kind: ptr("BackupGroup"), Metadata: toMeta(o.Meta), Status: &apigen.UsageStatus{Devices: devices}}
+	_ = convert(o.Spec, &out.Spec)
+	return out
+}
+
+// ListOutputGroups implements GET.
+func (s *Server) ListOutputGroups(ctx context.Context, _ apigen.ListOutputGroupsRequestObject) (apigen.ListOutputGroupsResponseObject, error) {
+	objs, err := s.Inventory.ListOutputGroups(ctx)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := s.Inventory.OutputGroupDeviceCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]apigen.OutputGroup, 0, len(objs))
+	for _, o := range objs {
+		items = append(items, toOutputGroup(o, counts[o.Meta.Name]))
+	}
+	return apigen.ListOutputGroups200JSONResponse{Items: items}, nil
+}
+
+// GetOutputGroup implements GET by name.
+func (s *Server) GetOutputGroup(ctx context.Context, r apigen.GetOutputGroupRequestObject) (apigen.GetOutputGroupResponseObject, error) {
+	o, err := s.Inventory.GetOutputGroup(ctx, r.Name)
+	if err != nil {
+		return nil, err
+	}
+	counts, err := s.Inventory.OutputGroupDeviceCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetOutputGroup200JSONResponse(toOutputGroup(o, counts[o.Meta.Name])), nil
+}
+
+func (s *Server) saveOutputGroup(ctx context.Context, body *apigen.OutputGroup, name string, mode inventory.WriteMode) (apigen.OutputGroup, bool, error) {
+	if body == nil {
+		return apigen.OutputGroup{}, false, errNoBody
+	}
+	if name != "" {
+		if err := matchName(body.Metadata.Name, name); err != nil {
+			return apigen.OutputGroup{}, false, err
+		}
+	}
+	o := inventory.Object[inventory.OutputGroupSpec]{Meta: fromMeta(body.Metadata)}
+	if err := convert(body.Spec, &o.Spec); err != nil {
+		return apigen.OutputGroup{}, false, err
+	}
+	saved, created, err := s.Inventory.PutOutputGroup(ctx, o, mode)
+	if err != nil {
+		return apigen.OutputGroup{}, false, err
+	}
+	counts, err := s.Inventory.OutputGroupDeviceCounts(ctx)
+	if err != nil {
+		return apigen.OutputGroup{}, false, err
+	}
+	return toOutputGroup(saved, counts[saved.Meta.Name]), created, nil
+}
+
+// CreateOutputGroup implements POST.
+func (s *Server) CreateOutputGroup(ctx context.Context, r apigen.CreateOutputGroupRequestObject) (apigen.CreateOutputGroupResponseObject, error) {
+	out, _, err := s.saveOutputGroup(ctx, r.Body, "", inventory.CreateOnly)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.CreateOutputGroup201JSONResponse(out), nil
+}
+
+// PutOutputGroup implements PUT.
+func (s *Server) PutOutputGroup(ctx context.Context, r apigen.PutOutputGroupRequestObject) (apigen.PutOutputGroupResponseObject, error) {
+	out, created, err := s.saveOutputGroup(ctx, r.Body, r.Name, inventory.Upsert)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		return apigen.PutOutputGroup201JSONResponse(out), nil
+	}
+	return apigen.PutOutputGroup200JSONResponse(out), nil
+}
+
+// DeleteOutputGroup implements DELETE.
+func (s *Server) DeleteOutputGroup(ctx context.Context, r apigen.DeleteOutputGroupRequestObject) (apigen.DeleteOutputGroupResponseObject, error) {
+	if err := s.Inventory.DeleteOutputGroup(ctx, r.Name); err != nil {
+		return nil, err
+	}
+	return apigen.DeleteOutputGroup204Response{}, nil
+}
+
+func toOutputGroup(o inventory.Object[inventory.OutputGroupSpec], devices int) apigen.OutputGroup {
+	out := apigen.OutputGroup{Kind: ptr("OutputGroup"), Metadata: toMeta(o.Meta), Status: &apigen.UsageStatus{Devices: devices}}
+	_ = convert(o.Spec, &out.Spec)
+	return out
+}
+
+// --- Devices ---
+
+func toDevice(d inventory.Device) apigen.Device {
+	out := apigen.Device{Kind: ptr("Device"), Metadata: toMeta(d.Meta), Status: &apigen.DeviceStatus{Ready: d.Ready, Problems: d.Problems}}
+	_ = convert(d.Spec, &out.Spec)
+	return out
+}
+
+// ListDevices implements GET /devices.
+func (s *Server) ListDevices(ctx context.Context, _ apigen.ListDevicesRequestObject) (apigen.ListDevicesResponseObject, error) {
+	devs, err := s.Inventory.ListDevices(ctx, inventory.DeviceFilter{})
+	if err != nil {
+		return nil, err
+	}
+	items := make([]apigen.Device, 0, len(devs))
+	for _, d := range devs {
+		items = append(items, toDevice(d))
+	}
+	return apigen.ListDevices200JSONResponse{Items: items}, nil
+}
+
+// GetDevice implements GET /devices/{name}.
+func (s *Server) GetDevice(ctx context.Context, r apigen.GetDeviceRequestObject) (apigen.GetDeviceResponseObject, error) {
+	d, err := s.Inventory.GetDevice(ctx, r.Name)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetDevice200JSONResponse(toDevice(d)), nil
+}
+
+func (s *Server) saveDevice(ctx context.Context, body *apigen.Device, name string, mode inventory.WriteMode) (apigen.Device, bool, error) {
+	if body == nil {
+		return apigen.Device{}, false, errNoBody
+	}
+	if name != "" {
+		if err := matchName(body.Metadata.Name, name); err != nil {
+			return apigen.Device{}, false, err
+		}
+	}
+	o := inventory.Object[inventory.DeviceSpec]{Meta: fromMeta(body.Metadata)}
+	if err := convert(body.Spec, &o.Spec); err != nil {
+		return apigen.Device{}, false, err
+	}
+	d, created, err := s.Inventory.PutDevice(ctx, o, mode)
+	if err != nil {
+		return apigen.Device{}, false, err
+	}
+	return toDevice(d), created, nil
+}
+
+// CreateDevice implements POST /devices.
+func (s *Server) CreateDevice(ctx context.Context, r apigen.CreateDeviceRequestObject) (apigen.CreateDeviceResponseObject, error) {
+	out, _, err := s.saveDevice(ctx, r.Body, "", inventory.CreateOnly)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.CreateDevice201JSONResponse(out), nil
+}
+
+// PutDevice implements PUT /devices/{name}.
+func (s *Server) PutDevice(ctx context.Context, r apigen.PutDeviceRequestObject) (apigen.PutDeviceResponseObject, error) {
+	out, created, err := s.saveDevice(ctx, r.Body, r.Name, inventory.Upsert)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		return apigen.PutDevice201JSONResponse(out), nil
+	}
+	return apigen.PutDevice200JSONResponse(out), nil
+}
+
+// DeleteDevice implements DELETE /devices/{name}.
+func (s *Server) DeleteDevice(ctx context.Context, r apigen.DeleteDeviceRequestObject) (apigen.DeleteDeviceResponseObject, error) {
+	if err := s.Inventory.DeleteDevice(ctx, r.Name); err != nil {
+		return nil, err
+	}
+	return apigen.DeleteDevice204Response{}, nil
+}
+
+// --- Credentials ---
+
+func toCredential(c inventory.Credential) apigen.Credential {
+	out := apigen.Credential{Kind: ptr("Credential"), Metadata: toMeta(c.Meta), Status: &apigen.CredentialStatus{
+		HasPassword: c.HasPassword, HasPrivateKey: c.HasPrivateKey, HasEnablePassword: c.HasEnablePassword, UsedBy: c.UsedBy,
+	}}
+	if c.Spec.Username != "" {
+		out.Spec.Username = &c.Spec.Username
+	}
+	return out
+}
+
+// ListCredentials implements GET /credentials.
+func (s *Server) ListCredentials(ctx context.Context, _ apigen.ListCredentialsRequestObject) (apigen.ListCredentialsResponseObject, error) {
+	creds, err := s.Inventory.ListCredentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]apigen.Credential, 0, len(creds))
+	for _, c := range creds {
+		items = append(items, toCredential(c))
+	}
+	return apigen.ListCredentials200JSONResponse{Items: items}, nil
+}
+
+// GetCredential implements GET /credentials/{name}.
+func (s *Server) GetCredential(ctx context.Context, r apigen.GetCredentialRequestObject) (apigen.GetCredentialResponseObject, error) {
+	c, err := s.Inventory.GetCredential(ctx, r.Name)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetCredential200JSONResponse(toCredential(c)), nil
+}
+
+func (s *Server) saveCredential(ctx context.Context, body *apigen.Credential, name string, mode inventory.WriteMode) (apigen.Credential, bool, error) {
+	if body == nil {
+		return apigen.Credential{}, false, errNoBody
+	}
+	if name != "" {
+		if err := matchName(body.Metadata.Name, name); err != nil {
+			return apigen.Credential{}, false, err
+		}
+	}
+	o := inventory.Object[inventory.CredentialSpec]{Meta: fromMeta(body.Metadata)}
+	if body.Spec.Username != nil {
+		o.Spec.Username = *body.Spec.Username
+	}
+	sec := inventory.CredentialSecrets{
+		Password: body.Spec.Password, PrivateKey: body.Spec.PrivateKey,
+		PrivateKeyPassphrase: body.Spec.PrivateKeyPassphrase, EnablePassword: body.Spec.EnablePassword,
+	}
+	c, created, err := s.Inventory.PutCredential(ctx, o, sec, mode)
+	if err != nil {
+		return apigen.Credential{}, false, err
+	}
+	return toCredential(c), created, nil
+}
+
+// CreateCredential implements POST /credentials.
+func (s *Server) CreateCredential(ctx context.Context, r apigen.CreateCredentialRequestObject) (apigen.CreateCredentialResponseObject, error) {
+	out, _, err := s.saveCredential(ctx, r.Body, "", inventory.CreateOnly)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.CreateCredential201JSONResponse(out), nil
+}
+
+// PutCredential implements PUT /credentials/{name}.
+func (s *Server) PutCredential(ctx context.Context, r apigen.PutCredentialRequestObject) (apigen.PutCredentialResponseObject, error) {
+	out, created, err := s.saveCredential(ctx, r.Body, r.Name, inventory.Upsert)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		return apigen.PutCredential201JSONResponse(out), nil
+	}
+	return apigen.PutCredential200JSONResponse(out), nil
+}
+
+// DeleteCredential implements DELETE /credentials/{name}.
+func (s *Server) DeleteCredential(ctx context.Context, r apigen.DeleteCredentialRequestObject) (apigen.DeleteCredentialResponseObject, error) {
+	if err := s.Inventory.DeleteCredential(ctx, r.Name); err != nil {
+		return nil, err
+	}
+	return apigen.DeleteCredential204Response{}, nil
+}
+
+// --- Templates ---
+
+func toTemplateSummary(t *templates.Template, devices int) apigen.TemplateSummary {
+	out := apigen.TemplateSummary{Name: t.Name(), Vendor: t.Spec.Vendor, Source: apigen.TemplateSummarySource(t.Source), Devices: &devices}
+	if t.Metadata.Description != "" {
+		out.Description = &t.Metadata.Description
+	}
+	if len(t.Spec.Platforms) > 0 {
+		out.Platforms = &t.Spec.Platforms
+	}
+	return out
+}
+
+// ListTemplates implements GET /templates.
+func (s *Server) ListTemplates(ctx context.Context, _ apigen.ListTemplatesRequestObject) (apigen.ListTemplatesResponseObject, error) {
+	counts, err := s.Inventory.TemplateDeviceCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := []apigen.TemplateSummary{}
+	for _, t := range s.Inventory.Templates().List() {
+		items = append(items, toTemplateSummary(t, counts[t.Name()]))
+	}
+	return apigen.ListTemplates200JSONResponse{Items: items}, nil
+}
+
+// GetTemplate implements GET /templates/{name}.
+func (s *Server) GetTemplate(ctx context.Context, r apigen.GetTemplateRequestObject) (apigen.GetTemplateResponseObject, error) {
+	t, ok := s.Inventory.Templates().Get(r.Name)
+	if !ok {
+		return nil, fmt.Errorf("template %q: %w", r.Name, inventory.ErrNotFound)
+	}
+	counts, err := s.Inventory.TemplateDeviceCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	sum := toTemplateSummary(t, counts[t.Name()])
+	return apigen.GetTemplate200JSONResponse{
+		Name: sum.Name, Vendor: sum.Vendor, Description: sum.Description, Platforms: sum.Platforms,
+		Source: apigen.TemplateDetailSource(sum.Source), Devices: sum.Devices, Yaml: t.Raw,
+	}, nil
+}

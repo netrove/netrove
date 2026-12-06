@@ -59,6 +59,33 @@ Built-in roles: **viewer** reads configurations and status, **operator** can
 also run backups and manage devices, **admin** can also manage credentials,
 settings and users.
 
+## Adding devices
+
+Every device gets four assignments: a **template** (what kind of device it
+is), an **access profile** (how to connect: protocol, port, credential chain),
+a **backup group** (when to back it up) and an **output group** (where new
+versions go). Defaults exist out of the box, so a device only needs an
+address and a template once the default access profile has a credential:
+
+```sh
+netrove create credential tacacs --username backup --password-stdin
+netrove apply -f - <<'EOF'
+kind: AccessProfile
+metadata: {name: default}
+spec: {credentials: [tacacs]}
+EOF
+netrove create device core-sw01 --address 10.0.0.1 --template cisco-ios
+netrove get devices
+```
+
+Everything can also be managed declaratively: `netrove get devices -o yaml`
+exports objects, and `netrove apply -f DIR` creates or updates them.
+Credentials are encrypted with a master key kept in `master.key` in the data
+directory (or `NETROVE_MASTER_KEY`); back it up separately from the database.
+
+Built-in templates: `cisco-ios`, `cisco-nxos`, `cisco-iosxr`, `cisco-asa`,
+`junos`, `arista-eos`.
+
 ## Configuration
 
 Every flag can also be set as an environment variable.
@@ -72,6 +99,7 @@ Every flag can also be set as an environment variable.
 | `--insecure-http` | `NETROVE_INSECURE_HTTP` | `false` |
 | `--log-format` | `NETROVE_LOG_FORMAT` | `json` |
 | `--log-level` | `NETROVE_LOG_LEVEL` | `info` |
+| | `NETROVE_MASTER_KEY` | `master.key` in the data dir |
 
 PostgreSQL (`postgres://...`) and MySQL 8.0+ (`mysql://user:pass@host:3306/db`)
 are supported for larger installations. The schema is migrated automatically

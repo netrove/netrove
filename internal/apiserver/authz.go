@@ -33,6 +33,41 @@ var operationAccess = map[string]access{
 	"GetUser":        {role: auth.Admin},
 	"UpdateUser":     {role: auth.Viewer}, // self-service password change; the service checks the rest
 	"DeleteUser":     {role: auth.Admin},
+
+	"ListTemplates": {role: auth.Viewer},
+	"GetTemplate":   {role: auth.Viewer},
+
+	"ListDevices":  {role: auth.Viewer},
+	"GetDevice":    {role: auth.Viewer},
+	"CreateDevice": {role: auth.Operator},
+	"PutDevice":    {role: auth.Operator},
+	"DeleteDevice": {role: auth.Operator},
+
+	// Credentials, connection settings, schedules and outputs are admin
+	// territory; everyone may read the non-secret settings.
+	"ListCredentials":  {role: auth.Operator},
+	"GetCredential":    {role: auth.Operator},
+	"CreateCredential": {role: auth.Admin},
+	"PutCredential":    {role: auth.Admin},
+	"DeleteCredential": {role: auth.Admin},
+
+	"ListAccessProfiles":  {role: auth.Viewer},
+	"GetAccessProfile":    {role: auth.Viewer},
+	"CreateAccessProfile": {role: auth.Admin},
+	"PutAccessProfile":    {role: auth.Admin},
+	"DeleteAccessProfile": {role: auth.Admin},
+
+	"ListBackupGroups":  {role: auth.Viewer},
+	"GetBackupGroup":    {role: auth.Viewer},
+	"CreateBackupGroup": {role: auth.Admin},
+	"PutBackupGroup":    {role: auth.Admin},
+	"DeleteBackupGroup": {role: auth.Admin},
+
+	"ListOutputGroups":  {role: auth.Viewer},
+	"GetOutputGroup":    {role: auth.Viewer},
+	"CreateOutputGroup": {role: auth.Admin},
+	"PutOutputGroup":    {role: auth.Admin},
+	"DeleteOutputGroup": {role: auth.Admin},
 }
 
 var (

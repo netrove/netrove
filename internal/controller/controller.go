@@ -19,7 +19,10 @@ import (
 	"github.com/netrove/netrove/internal/apiserver"
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/buildinfo"
+	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/secrets"
 	"github.com/netrove/netrove/internal/store"
+	"github.com/netrove/netrove/internal/templates"
 	"github.com/netrove/netrove/internal/tlsutil"
 	"github.com/netrove/netrove/pkg/ext"
 	"github.com/netrove/netrove/web"
@@ -33,6 +36,7 @@ type Config struct {
 	TLSKey       string // optional PEM key path
 	InsecureHTTP bool   // serve plain HTTP, for use behind a TLS-terminating proxy
 	DatabaseURL  string // sqlite:, postgres:// or mysql:// URL
+	MasterKey    string // base64 master key; default data-dir/master.key
 }
 
 // DefaultDatabaseURL is the SQLite database inside the data directory.
@@ -47,6 +51,7 @@ type Controller struct {
 	ext        *ext.Registry
 	db         *store.DB
 	auth       *auth.Service
+	inventory  *inventory.Service
 	instanceID string
 	setupCode  string
 	ready      atomic.Bool
@@ -86,7 +91,7 @@ func (c *Controller) Handler() http.Handler {
 		_, _ = w.Write([]byte("ok\n"))
 	})
 	mux.HandleFunc("GET /metrics", c.serveMetrics)
-	mux.Handle("/api/v1/", apiserver.New(apiserver.Deps{Log: c.log, Auth: c.auth}).Handler())
+	mux.Handle("/api/v1/", apiserver.New(apiserver.Deps{Log: c.log, Auth: c.auth, Inventory: c.inventory}).Handler())
 	mux.Handle("/", http.FileServerFS(web.FS()))
 	for _, register := range c.ext.Routes {
 		register(mux)
@@ -141,7 +146,51 @@ func (c *Controller) Open(ctx context.Context) error {
 		_ = db.Close()
 		return fmt.Errorf("create setup code: %w", err)
 	}
+	if err := c.openInventory(ctx, db); err != nil {
+		_ = db.Close()
+		return err
+	}
 	c.db = db
+	return nil
+}
+
+func (c *Controller) openInventory(ctx context.Context, db *store.DB) error {
+	key, created, err := secrets.LoadOrCreateKey(c.cfg.MasterKey, c.cfg.DataDir)
+	if err != nil {
+		return fmt.Errorf("load master key: %w", err)
+	}
+	if created {
+		c.log.Warn("created a new master key; back up master.key separately from the database, because credentials cannot be decrypted without it",
+			"path", filepath.Join(c.cfg.DataDir, "master.key"))
+	}
+	box, err := secrets.New(key)
+	if err != nil {
+		return err
+	}
+	if err := checkMasterKey(ctx, db, box); err != nil {
+		return err
+	}
+	reg, err := templates.NewRegistry()
+	if err != nil {
+		return err
+	}
+	c.inventory = inventory.NewService(db, box, reg)
+	if err := c.inventory.EnsureDefaults(ctx); err != nil {
+		return fmt.Errorf("create default objects: %w", err)
+	}
+	return nil
+}
+
+// checkMasterKey refuses to start with a different master key than the one
+// the database was used with, which would make every credential unreadable.
+func checkMasterKey(ctx context.Context, db *store.DB, box *secrets.Box) error {
+	stored, err := db.SetSettingIfAbsent(ctx, "master_key_id", box.KeyID())
+	if err != nil {
+		return err
+	}
+	if stored != box.KeyID() {
+		return fmt.Errorf("the master key (id %s) is not the one this database was created with (id %s); restore the original master.key or NETROVE_MASTER_KEY", box.KeyID(), stored)
+	}
 	return nil
 }
 
