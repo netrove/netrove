@@ -73,7 +73,7 @@ func createDeviceCmd() *Command {
 			fs.StringVar(&accessProfile, "access-profile", "", "access profile (default \"default\")")
 			fs.StringVar(&backupGroup, "backup-group", "", "backup group (default \"daily\")")
 			fs.StringVar(&outputGroup, "output-group", "", "output group (default \"default\")")
-			fs.StringVar(&group, "group", "", "group name used by git layouts with groups")
+			fs.StringVar(&group, "group", "", "device group, used by scopes and by git layouts with groups")
 			fs.IntVar(&port, "port", 0, "port, overriding the access profile's")
 			fs.BoolVar(&disabled, "disabled", false, "add the device with backups disabled")
 			fs.Var(labels, "label", "label key=value (repeatable)")
@@ -199,6 +199,47 @@ func createAccessProfileCmd() *Command {
 				spec["nodePool"] = nodePool
 			}
 			return postObject(ctx, env, &cf, mustRes("access-profiles"), args[0], spec, nil, description)
+		},
+	}
+}
+
+func createScopeCmd() *Command {
+	var cf clientFlags
+	var groups, labels, outputs, description string
+	return &Command{
+		Name:  "scope",
+		Short: "Define a set of devices that restricted users may see (admin)",
+		Usage: "NAME [--device-groups G1,G2] [--labels k=v,...] [--output-groups O1,O2]",
+		Flags: func(fs *flag.FlagSet) {
+			cf.register(fs)
+			fs.StringVar(&groups, "device-groups", "", "devices whose group is one of these, comma-separated")
+			fs.StringVar(&labels, "labels", "", "devices with all of these labels, as key=value pairs, comma-separated")
+			fs.StringVar(&outputs, "output-groups", "", "output groups the scope's devices may use, comma-separated (default any)")
+			fs.StringVar(&description, "description", "", "description")
+		},
+		Run: func(ctx context.Context, env *Env, args []string) error {
+			if err := exactArgs(args, 1, "a scope name"); err != nil {
+				return err
+			}
+			spec := map[string]any{}
+			if groups != "" {
+				spec["deviceGroups"] = splitList(groups)
+			}
+			if labels != "" {
+				m := map[string]string{}
+				for _, kv := range splitList(labels) {
+					k, v, ok := strings.Cut(kv, "=")
+					if !ok {
+						return usageErrorf("--labels takes key=value pairs, got %q", kv)
+					}
+					m[k] = v
+				}
+				spec["labels"] = m
+			}
+			if outputs != "" {
+				spec["outputGroups"] = splitList(outputs)
+			}
+			return postObject(ctx, env, &cf, mustRes("scopes"), args[0], spec, nil, description)
 		},
 	}
 }

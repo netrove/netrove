@@ -73,10 +73,16 @@ func TestSuccessfulBackup(t *testing.T) {
 		t.Fatalf("render: %v %v", err, tpl.Validate(rendered))
 	}
 	want := []string{"enable", "terminal length 0", "terminal width 0", "show version", "show inventory", "show running-config", "exit"}
+	// The device records "exit" after the client has sent it, so wait for
+	// it; the run itself does not wait for the device to hang up.
 	got := dev.Commands()
+	for deadline := time.Now().Add(2 * time.Second); (len(got) == 0 || got[len(got)-1] != "exit") && time.Now().Before(deadline); {
+		time.Sleep(5 * time.Millisecond)
+		got = dev.Commands()
+	}
 	// The second connection is the one that logged in; the password line
 	// is not echoed and not recorded as a command.
-	if strings.Join(got[len(got)-len(want):], "|") != strings.Join(want, "|") {
+	if len(got) < len(want) || strings.Join(got[len(got)-len(want):], "|") != strings.Join(want, "|") {
 		t.Fatalf("commands sent: %q", got)
 	}
 	names := []string{}

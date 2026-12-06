@@ -51,8 +51,10 @@ func (m *writer) printf(format string, args ...any) {
 	}
 }
 
-// Write renders all backup metrics.
-func Write(ctx context.Context, db *store.DB, w io.Writer, now time.Time) error {
+// Write renders the backup metrics. Series labeled with device names are
+// included only when perDevice is set, because device names are visible
+// only to callers allowed to see every device.
+func Write(ctx context.Context, db *store.DB, w io.Writer, now time.Time, perDevice bool) error {
 	m := &writer{w: w}
 	q := func(name, typ, help, query string, args []any, labels ...string) error {
 		rows, err := db.QueryContext(ctx, db.Rebind(query), args...)
@@ -103,10 +105,16 @@ func Write(ctx context.Context, db *store.DB, w io.Writer, now time.Time) error 
 				[]any{since}, "backup_group")
 		},
 		func() error {
+			if !perDevice {
+				return nil
+			}
 			return q("netrove_device_last_success_timestamp_seconds", "gauge", "Unix time of each device's last successful backup; alert when it gets old.",
 				"SELECT device, last_success_at FROM device_state WHERE last_success_at > 0", nil, "device")
 		},
 		func() error {
+			if !perDevice {
+				return nil
+			}
 			return q("netrove_device_consecutive_failures", "gauge", "Failed backups in a row per device, for devices with at least one.",
 				"SELECT device, consecutive_failures FROM device_state WHERE consecutive_failures > 0", nil, "device")
 		},

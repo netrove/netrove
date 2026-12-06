@@ -3,6 +3,7 @@ package apiserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strconv"
@@ -63,7 +64,7 @@ func (s *Server) ListAccessProfiles(ctx context.Context, _ apigen.ListAccessProf
 	if err != nil {
 		return nil, err
 	}
-	counts, err := s.Inventory.AccessProfileDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byAccessProfile, s.Inventory.AccessProfileDeviceCounts)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +81,7 @@ func (s *Server) GetAccessProfile(ctx context.Context, r apigen.GetAccessProfile
 	if err != nil {
 		return nil, err
 	}
-	counts, err := s.Inventory.AccessProfileDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byAccessProfile, s.Inventory.AccessProfileDeviceCounts)
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +105,7 @@ func (s *Server) saveAccessProfile(ctx context.Context, body *apigen.AccessProfi
 	if err != nil {
 		return apigen.AccessProfile{}, false, err
 	}
-	counts, err := s.Inventory.AccessProfileDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byAccessProfile, s.Inventory.AccessProfileDeviceCounts)
 	if err != nil {
 		return apigen.AccessProfile{}, false, err
 	}
@@ -152,7 +153,7 @@ func (s *Server) ListBackupGroups(ctx context.Context, _ apigen.ListBackupGroups
 	if err != nil {
 		return nil, err
 	}
-	counts, err := s.Inventory.BackupGroupDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byBackupGroup, s.Inventory.BackupGroupDeviceCounts)
 	if err != nil {
 		return nil, err
 	}
@@ -169,7 +170,7 @@ func (s *Server) GetBackupGroup(ctx context.Context, r apigen.GetBackupGroupRequ
 	if err != nil {
 		return nil, err
 	}
-	counts, err := s.Inventory.BackupGroupDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byBackupGroup, s.Inventory.BackupGroupDeviceCounts)
 	if err != nil {
 		return nil, err
 	}
@@ -193,7 +194,7 @@ func (s *Server) saveBackupGroup(ctx context.Context, body *apigen.BackupGroup, 
 	if err != nil {
 		return apigen.BackupGroup{}, false, err
 	}
-	counts, err := s.Inventory.BackupGroupDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byBackupGroup, s.Inventory.BackupGroupDeviceCounts)
 	if err != nil {
 		return apigen.BackupGroup{}, false, err
 	}
@@ -241,7 +242,7 @@ func (s *Server) ListOutputGroups(ctx context.Context, _ apigen.ListOutputGroups
 	if err != nil {
 		return nil, err
 	}
-	counts, err := s.Inventory.OutputGroupDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byOutputGroup, s.Inventory.OutputGroupDeviceCounts)
 	if err != nil {
 		return nil, err
 	}
@@ -258,7 +259,7 @@ func (s *Server) GetOutputGroup(ctx context.Context, r apigen.GetOutputGroupRequ
 	if err != nil {
 		return nil, err
 	}
-	counts, err := s.Inventory.OutputGroupDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byOutputGroup, s.Inventory.OutputGroupDeviceCounts)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +283,7 @@ func (s *Server) saveOutputGroup(ctx context.Context, body *apigen.OutputGroup, 
 	if err != nil {
 		return apigen.OutputGroup{}, false, err
 	}
-	counts, err := s.Inventory.OutputGroupDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byOutputGroup, s.Inventory.OutputGroupDeviceCounts)
 	if err != nil {
 		return apigen.OutputGroup{}, false, err
 	}
@@ -338,12 +339,19 @@ func (s *Server) ListDevices(ctx context.Context, _ apigen.ListDevicesRequestObj
 	if err != nil {
 		return nil, err
 	}
+	v, err := s.view(ctx)
+	if err != nil {
+		return nil, err
+	}
 	bs, err := s.backupStatuses(ctx)
 	if err != nil {
 		return nil, err
 	}
 	items := make([]apigen.Device, 0, len(devs))
 	for _, d := range devs {
+		if !v.sees(d.Object) {
+			continue
+		}
 		out := toDevice(d)
 		bs.apply(&out)
 		items = append(items, out)
@@ -353,7 +361,7 @@ func (s *Server) ListDevices(ctx context.Context, _ apigen.ListDevicesRequestObj
 
 // GetDevice implements GET /devices/{name}.
 func (s *Server) GetDevice(ctx context.Context, r apigen.GetDeviceRequestObject) (apigen.GetDeviceResponseObject, error) {
-	d, err := s.Inventory.GetDevice(ctx, r.Name)
+	d, _, err := s.visibleDevice(ctx, r.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -378,6 +386,25 @@ func (s *Server) saveDevice(ctx context.Context, body *apigen.Device, name strin
 	o := inventory.Object[inventory.DeviceSpec]{Meta: fromMeta(body.Metadata)}
 	if err := convert(body.Spec, &o.Spec); err != nil {
 		return apigen.Device{}, false, err
+	}
+	v, err := s.view(ctx)
+	if err != nil {
+		return apigen.Device{}, false, err
+	}
+	if !v.all {
+		existing, err := s.Inventory.GetDevice(ctx, o.Meta.Name)
+		switch {
+		case err == nil && !v.sees(existing.Object):
+			// The name is taken by a device the caller cannot see.
+			return apigen.Device{}, false, problem{status: http.StatusConflict, title: "Name taken",
+				detail: fmt.Sprintf("the name %q is not available; choose another", o.Meta.Name)}
+		case err != nil && !errors.Is(err, inventory.ErrNotFound):
+			return apigen.Device{}, false, err
+		}
+		o.Spec.Default()
+		if err := checkDeviceWrite(v, o); err != nil {
+			return apigen.Device{}, false, err
+		}
 	}
 	d, created, err := s.Inventory.PutDevice(ctx, o, mode)
 	if err != nil {
@@ -409,6 +436,9 @@ func (s *Server) PutDevice(ctx context.Context, r apigen.PutDeviceRequestObject)
 
 // DeleteDevice implements DELETE /devices/{name}.
 func (s *Server) DeleteDevice(ctx context.Context, r apigen.DeleteDeviceRequestObject) (apigen.DeleteDeviceResponseObject, error) {
+	if _, _, err := s.visibleDevice(ctx, r.Name); err != nil {
+		return nil, err
+	}
 	if err := s.Inventory.DeleteDevice(ctx, r.Name); err != nil {
 		return nil, err
 	}
@@ -517,7 +547,7 @@ func toTemplateSummary(t *templates.Template, devices int) apigen.TemplateSummar
 
 // ListTemplates implements GET /templates.
 func (s *Server) ListTemplates(ctx context.Context, _ apigen.ListTemplatesRequestObject) (apigen.ListTemplatesResponseObject, error) {
-	counts, err := s.Inventory.TemplateDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byTemplate, s.Inventory.TemplateDeviceCounts)
 	if err != nil {
 		return nil, err
 	}
@@ -534,7 +564,7 @@ func (s *Server) GetTemplate(ctx context.Context, r apigen.GetTemplateRequestObj
 	if !ok {
 		return nil, fmt.Errorf("template %q: %w", r.Name, inventory.ErrNotFound)
 	}
-	counts, err := s.Inventory.TemplateDeviceCounts(ctx)
+	counts, err := s.visibleCounts(ctx, byTemplate, s.Inventory.TemplateDeviceCounts)
 	if err != nil {
 		return nil, err
 	}

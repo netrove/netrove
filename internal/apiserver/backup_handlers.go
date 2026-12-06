@@ -152,6 +152,9 @@ func (s *Server) BackupDevice(ctx context.Context, r apigen.BackupDeviceRequestO
 	if s.Scheduler == nil {
 		return nil, errBackupsUnavailable
 	}
+	if err := s.checkDevice(ctx, r.Name); err != nil {
+		return nil, err
+	}
 	opt := scheduler.BackupOptions{RequestedBy: mustPrincipal(ctx).User.Username}
 	if r.Body != nil && r.Body.Force != nil {
 		opt.Force = *r.Body.Force
@@ -175,6 +178,9 @@ func (s *Server) ResetDeviceBreaker(ctx context.Context, r apigen.ResetDeviceBre
 	if s.Scheduler == nil {
 		return nil, errBackupsUnavailable
 	}
+	if err := s.checkDevice(ctx, r.Name); err != nil {
+		return nil, err
+	}
 	if err := s.Scheduler.ResetBreaker(ctx, r.Name); errors.Is(err, scheduler.ErrNotFound) {
 		return nil, notFoundf("device %q does not exist", r.Name)
 	} else if err != nil {
@@ -187,6 +193,9 @@ func (s *Server) ResetDeviceBreaker(ctx context.Context, r apigen.ResetDeviceBre
 func (s *Server) ForgetDeviceHostKey(ctx context.Context, r apigen.ForgetDeviceHostKeyRequestObject) (apigen.ForgetDeviceHostKeyResponseObject, error) {
 	if s.Scheduler == nil {
 		return nil, errBackupsUnavailable
+	}
+	if err := s.checkDevice(ctx, r.Name); err != nil {
+		return nil, err
 	}
 	if err := s.Scheduler.ForgetHostKey(ctx, r.Name); errors.Is(err, scheduler.ErrNotFound) {
 		return nil, notFoundf("device %q does not exist", r.Name)
@@ -207,6 +216,9 @@ func toVersion(v *versions.Version) apigen.ConfigVersion {
 func (s *Server) ListDeviceVersions(ctx context.Context, r apigen.ListDeviceVersionsRequestObject) (apigen.ListDeviceVersionsResponseObject, error) {
 	if s.Versions == nil {
 		return nil, errBackupsUnavailable
+	}
+	if err := s.checkDevice(ctx, r.Name); err != nil {
+		return nil, err
 	}
 	opt := versions.ListOptions{}
 	if r.Params.Limit != nil {
@@ -247,6 +259,9 @@ func (s *Server) GetDeviceVersion(ctx context.Context, r apigen.GetDeviceVersion
 	if s.Versions == nil {
 		return nil, errBackupsUnavailable
 	}
+	if err := s.checkDevice(ctx, r.Name); err != nil {
+		return nil, err
+	}
 	v, err := s.version(ctx, r.Name, r.Number)
 	if err != nil {
 		return nil, err
@@ -267,6 +282,9 @@ func (s *Server) GetDeviceVersion(ctx context.Context, r apigen.GetDeviceVersion
 func (s *Server) DiffDeviceVersions(ctx context.Context, r apigen.DiffDeviceVersionsRequestObject) (apigen.DiffDeviceVersionsResponseObject, error) {
 	if s.Versions == nil {
 		return nil, errBackupsUnavailable
+	}
+	if err := s.checkDevice(ctx, r.Name); err != nil {
+		return nil, err
 	}
 	from, to := int64(-2), int64(-1)
 	if r.Params.From != nil {
@@ -325,6 +343,13 @@ func (s *Server) ListRuns(ctx context.Context, r apigen.ListRunsRequestObject) (
 	if p.Limit != nil {
 		f.Limit = *p.Limit
 	}
+	v, err := s.view(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if f.Devices, err = s.visibleDeviceNames(ctx, v); err != nil {
+		return nil, err
+	}
 	runs, err := s.Scheduler.ListRuns(ctx, f)
 	if err != nil {
 		return nil, err
@@ -351,6 +376,11 @@ func (s *Server) GetRun(ctx context.Context, r apigen.GetRunRequestObject) (apig
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkDevice(ctx, run.Device); isNotFound(err) {
+		return nil, notFoundf("run %q does not exist", r.Id)
+	} else if err != nil {
+		return nil, err
+	}
 	return apigen.GetRun200JSONResponse(s.toRun(ctx, run, true)), nil
 }
 
@@ -374,6 +404,11 @@ func (s *Server) GetRunLog(ctx context.Context, r apigen.GetRunLogRequestObject)
 		return nil, notFoundf("run %q does not exist", r.Id)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkDevice(ctx, run.Device); isNotFound(err) {
+		return nil, notFoundf("run %q does not exist", r.Id)
+	} else if err != nil {
 		return nil, err
 	}
 	after := 0

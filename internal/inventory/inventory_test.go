@@ -206,3 +206,26 @@ func TestCredentialSecrets(t *testing.T) {
 		}
 	})
 }
+
+func TestScopeMatches(t *testing.T) {
+	d := Object[DeviceSpec]{Meta: Meta{Name: "sw1", Labels: map[string]string{"site": "nyc", "tier": "core"}}, Spec: DeviceSpec{Group: "dc-east", OutputGroup: "default"}}
+	tests := []struct {
+		spec ScopeSpec
+		want bool
+	}{
+		{ScopeSpec{DeviceGroups: []string{"dc-east"}}, true},
+		{ScopeSpec{DeviceGroups: []string{"dc-west"}}, false},
+		{ScopeSpec{Labels: map[string]string{"site": "nyc"}}, true},
+		{ScopeSpec{Labels: map[string]string{"site": "nyc", "tier": "edge"}}, false},
+		{ScopeSpec{DeviceGroups: []string{"dc-east", "dc-west"}, Labels: map[string]string{"tier": "core"}}, true},
+		{ScopeSpec{DeviceGroups: []string{"dc-east"}, Labels: map[string]string{"owner": "x"}}, false},
+	}
+	for i, tt := range tests {
+		if got := tt.spec.Matches(d); got != tt.want {
+			t.Errorf("case %d: Matches = %v", i, got)
+		}
+	}
+	if !(ScopeSpec{}).AllowsOutput("x") || (ScopeSpec{OutputGroups: []string{"a"}}).AllowsOutput("b") {
+		t.Fatal("AllowsOutput")
+	}
+}

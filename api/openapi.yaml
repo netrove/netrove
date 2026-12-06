@@ -26,6 +26,8 @@ tags:
     description: Devices to back up. Each is assigned a template, an access profile, a backup group and an output group.
   - name: templates
     description: How to log in to a kind of device and which commands produce its configuration.
+  - name: scopes
+    description: "Device scopes: which devices a non-admin user can see and change, by device group and labels, and which output groups their devices may use."
   - name: access-profiles
     description: "How to connect to devices: protocol, port, credential chain and collector pool."
   - name: credentials
@@ -459,6 +461,93 @@ paths:
       operationId: deleteAccessProfile
       tags: [access-profiles]
       summary: Delete. Fails with 409 while other objects still use it.
+      responses:
+        "204":
+          description: Deleted.
+        default:
+          $ref: "#/components/responses/Problem"
+  /scopes:
+    get:
+      operationId: listScopes
+      tags: [scopes]
+      summary: List scopes.
+      responses:
+        "200":
+          description: The scopes.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ScopeList"
+        default:
+          $ref: "#/components/responses/Problem"
+    post:
+      operationId: createScope
+      tags: [scopes]
+      summary: Create a scope.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Scope"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Scope"
+        default:
+          $ref: "#/components/responses/Problem"
+  /scopes/{name}:
+    parameters:
+      - $ref: "#/components/parameters/Name"
+    get:
+      operationId: getScope
+      tags: [scopes]
+      summary: Get one.
+      responses:
+        "200":
+          description: Found.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Scope"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: putScope
+      tags: [scopes]
+      summary: Create or replace.
+      description: |
+        Creates the object when it does not exist (201) and replaces it
+        otherwise (200). When metadata.resourceVersion is set, the call fails
+        with 409 if the object changed since that version was read.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Scope"
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Scope"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Scope"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteScope
+      tags: [scopes]
+      summary: Delete. Fails with 409 while users are still assigned to it.
       responses:
         "204":
           description: Deleted.
@@ -1748,6 +1837,59 @@ components:
         devices:
           type: integer
           description: Number of devices assigned to this object.
+    Scope:
+      type: object
+      required: [metadata, spec]
+      properties:
+        kind:
+          type: string
+          example: Scope
+        metadata:
+          $ref: "#/components/schemas/ObjectMeta"
+        spec:
+          $ref: "#/components/schemas/ScopeSpec"
+        status:
+          $ref: "#/components/schemas/ScopeStatus"
+    ScopeList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Scope"
+    ScopeSpec:
+      type: object
+      description: >-
+        A device is in the scope when its group is one of deviceGroups (if
+        set) and it has every label in labels (if set). Set at least one.
+      properties:
+        deviceGroups:
+          type: array
+          items:
+            type: string
+          example: [dc-east]
+        labels:
+          type: object
+          additionalProperties:
+            type: string
+          example: {site: chicago}
+        outputGroups:
+          type: array
+          description: Output groups the scope's devices may use; empty allows any.
+          items:
+            type: string
+    ScopeStatus:
+      type: object
+      required: [devices, users]
+      properties:
+        devices:
+          type: integer
+          description: Devices in the scope.
+        users:
+          type: array
+          items:
+            type: string
     AccessProfile:
       type: object
       required: [metadata, spec]
@@ -2102,6 +2244,11 @@ components:
         lastLoginAt:
           type: string
           format: date-time
+        scopes:
+          type: array
+          description: Scopes limiting which devices the user sees; empty means every device. Admins always see every device.
+          items:
+            type: string
     UserList:
       type: object
       required: [items]
@@ -2121,6 +2268,11 @@ components:
           format: password
         role:
           $ref: "#/components/schemas/Role"
+        scopes:
+          type: array
+          description: Scopes limiting which devices the user sees; leave empty for every device. Not allowed for admins.
+          items:
+            type: string
     UserUpdate:
       type: object
       properties:
@@ -2135,6 +2287,11 @@ components:
           $ref: "#/components/schemas/Role"
         disabled:
           type: boolean
+        scopes:
+          type: array
+          description: Replaces the user's scopes; an empty list removes them. Not allowed for admins.
+          items:
+            type: string
     Token:
       type: object
       required: [id, name, prefix, createdAt]

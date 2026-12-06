@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -126,6 +127,24 @@ func (c *Controller) Handler() http.Handler {
 	return accessLog(c.log, h)
 }
 
+// metricsPerDevice reports whether the scrape may see per-device series:
+// it must send an API token of an admin or of a user without scopes.
+func (c *Controller) metricsPerDevice(ctx context.Context, r *http.Request) bool {
+	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+	if !ok || c.auth == nil {
+		return false
+	}
+	p, err := c.auth.Authenticate(ctx, strings.TrimSpace(tok))
+	if err != nil {
+		return false
+	}
+	if p.User.Role.Includes(auth.Admin) {
+		return true
+	}
+	scopes, err := c.auth.UserScopes(ctx, p.User.ID)
+	return err == nil && len(scopes) == 0
+}
+
 // serveMetrics writes Prometheus text exposition. The metric set grows with
 // the scheduler and collector work; for now it reports build and uptime.
 func (c *Controller) serveMetrics(w http.ResponseWriter, r *http.Request) {
@@ -143,7 +162,7 @@ func (c *Controller) serveMetrics(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
-	if err := metrics.Write(ctx, c.db, w, time.Now()); err != nil {
+	if err := metrics.Write(ctx, c.db, w, time.Now(), c.metricsPerDevice(ctx, r)); err != nil {
 		c.log.Error("rendering metrics failed", "err", err)
 		fmt.Fprintf(w, "# error: %s\n", "metrics are incomplete; see the controller log")
 	}

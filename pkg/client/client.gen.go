@@ -840,6 +840,41 @@ type Schedule struct {
 	Timezone *string `json:"timezone,omitempty"`
 }
 
+// Scope defines model for Scope.
+type Scope struct {
+	// Kind Example: Scope
+	Kind     *string    `json:"kind,omitempty"`
+	Metadata ObjectMeta `json:"metadata"`
+
+	// Spec A device is in the scope when its group is one of deviceGroups (if set) and it has every label in labels (if set). Set at least one.
+	Spec   ScopeSpec    `json:"spec"`
+	Status *ScopeStatus `json:"status,omitempty"`
+}
+
+// ScopeList defines model for ScopeList.
+type ScopeList struct {
+	Items []Scope `json:"items"`
+}
+
+// ScopeSpec A device is in the scope when its group is one of deviceGroups (if set) and it has every label in labels (if set). Set at least one.
+type ScopeSpec struct {
+	// DeviceGroups Example: ["dc-east"]
+	DeviceGroups *[]string `json:"deviceGroups,omitempty"`
+
+	// Labels Example: {"site":"chicago"}
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// OutputGroups Output groups the scope's devices may use; empty allows any.
+	OutputGroups *[]string `json:"outputGroups,omitempty"`
+}
+
+// ScopeStatus defines model for ScopeStatus.
+type ScopeStatus struct {
+	// Devices Devices in the scope.
+	Devices int      `json:"devices"`
+	Users   []string `json:"users"`
+}
+
 // Session defines model for Session.
 type Session struct {
 	ExpiresAt time.Time `json:"expiresAt"`
@@ -950,8 +985,11 @@ type User struct {
 	// Role Built-in role. viewer reads configurations and status; operator can
 	// also run backups and manage devices; admin can also manage
 	// credentials, settings and users.
-	Role     Role   `json:"role"`
-	Username string `json:"username"`
+	Role Role `json:"role"`
+
+	// Scopes Scopes limiting which devices the user sees; empty means every device. Admins always see every device.
+	Scopes   *[]string `json:"scopes,omitempty"`
+	Username string    `json:"username"`
 }
 
 // UserCreate defines model for UserCreate.
@@ -961,8 +999,11 @@ type UserCreate struct {
 	// Role Built-in role. viewer reads configurations and status; operator can
 	// also run backups and manage devices; admin can also manage
 	// credentials, settings and users.
-	Role     Role   `json:"role"`
-	Username string `json:"username"`
+	Role Role `json:"role"`
+
+	// Scopes Scopes limiting which devices the user sees; leave empty for every device. Not allowed for admins.
+	Scopes   *[]string `json:"scopes,omitempty"`
+	Username string    `json:"username"`
 }
 
 // UserList defines model for UserList.
@@ -981,6 +1022,9 @@ type UserUpdate struct {
 	// also run backups and manage devices; admin can also manage
 	// credentials, settings and users.
 	Role *Role `json:"role,omitempty"`
+
+	// Scopes Replaces the user's scopes; an empty list removes them. Not allowed for admins.
+	Scopes *[]string `json:"scopes,omitempty"`
 }
 
 // VersionInfo defines model for VersionInfo.
@@ -1107,6 +1151,12 @@ type CreateOutputGroupJSONRequestBody = OutputGroup
 
 // PutOutputGroupJSONRequestBody defines body for PutOutputGroup for application/json ContentType.
 type PutOutputGroupJSONRequestBody = OutputGroup
+
+// CreateScopeJSONRequestBody defines body for CreateScope for application/json ContentType.
+type CreateScopeJSONRequestBody = Scope
+
+// PutScopeJSONRequestBody defines body for PutScope for application/json ContentType.
+type PutScopeJSONRequestBody = Scope
 
 // CompleteSetupJSONRequestBody defines body for CompleteSetup for application/json ContentType.
 type CompleteSetupJSONRequestBody = SetupRequest
@@ -1667,6 +1717,57 @@ type ClientInterface interface {
 	//
 	// Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
 	GetRunLog(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListScopes List scopes.
+	//
+	// Corresponds with GET /scopes (the `ListScopes` operationId).
+	ListScopes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateScopeWithBody Create a scope.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /scopes (the `CreateScope` operationId).
+	CreateScopeWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateScope Create a scope.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /scopes (the `CreateScope` operationId).
+	CreateScope(ctx context.Context, body CreateScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteScope Delete. Fails with 409 while users are still assigned to it.
+	//
+	// Corresponds with DELETE /scopes/{name} (the `DeleteScope` operationId).
+	DeleteScope(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetScope Get one.
+	//
+	// Corresponds with GET /scopes/{name} (the `GetScope` operationId).
+	GetScope(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutScopeWithBody Create or replace.
+	//
+	// Creates the object when it does not exist (201) and replaces it
+	// otherwise (200). When metadata.resourceVersion is set, the call fails
+	// with 409 if the object changed since that version was read.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /scopes/{name} (the `PutScope` operationId).
+	PutScopeWithBody(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutScope Create or replace.
+	//
+	// Creates the object when it does not exist (201) and replaces it
+	// otherwise (200). When metadata.resourceVersion is set, the call fails
+	// with 409 if the object changed since that version was read.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /scopes/{name} (the `PutScope` operationId).
+	PutScope(ctx context.Context, name Name, body PutScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetSetupStatus Report whether first-time setup is still required.
 	//
@@ -2899,6 +3000,127 @@ func (c *Client) GetRun(ctx context.Context, id ID, reqEditors ...RequestEditorF
 // Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
 func (c *Client) GetRunLog(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetRunLogRequest(c.Server, id, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// ListScopes List scopes.
+//
+// Corresponds with GET /scopes (the `ListScopes` operationId).
+func (c *Client) ListScopes(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListScopesRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateScopeWithBody Create a scope.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /scopes (the `CreateScope` operationId).
+func (c *Client) CreateScopeWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateScopeRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateScope Create a scope.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /scopes (the `CreateScope` operationId).
+func (c *Client) CreateScope(ctx context.Context, body CreateScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateScopeRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteScope Delete. Fails with 409 while users are still assigned to it.
+//
+// Corresponds with DELETE /scopes/{name} (the `DeleteScope` operationId).
+func (c *Client) DeleteScope(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteScopeRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// GetScope Get one.
+//
+// Corresponds with GET /scopes/{name} (the `GetScope` operationId).
+func (c *Client) GetScope(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetScopeRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PutScopeWithBody Create or replace.
+//
+// Creates the object when it does not exist (201) and replaces it
+// otherwise (200). When metadata.resourceVersion is set, the call fails
+// with 409 if the object changed since that version was read.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /scopes/{name} (the `PutScope` operationId).
+func (c *Client) PutScopeWithBody(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutScopeRequestWithBody(c.Server, name, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PutScope Create or replace.
+//
+// Creates the object when it does not exist (201) and replaces it
+// otherwise (200). When metadata.resourceVersion is set, the call fails
+// with 409 if the object changed since that version was read.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /scopes/{name} (the `PutScope` operationId).
+func (c *Client) PutScope(ctx context.Context, name Name, body PutScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutScopeRequest(c.Server, name, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5089,6 +5311,188 @@ func NewGetRunLogRequest(server string, id ID, params *GetRunLogParams) (*http.R
 	return req, nil
 }
 
+// NewListScopesRequest constructs an http.Request for the ListScopes method
+func NewListScopesRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/scopes"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateScopeRequest calls the generic CreateScope builder with application/json body
+func NewCreateScopeRequest(server string, body CreateScopeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateScopeRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateScopeRequestWithBody constructs an http.Request for the CreateScope method, with any body, and a specified content type
+func NewCreateScopeRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/scopes"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteScopeRequest constructs an http.Request for the DeleteScope method
+func NewDeleteScopeRequest(server string, name Name) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/scopes/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetScopeRequest constructs an http.Request for the GetScope method
+func NewGetScopeRequest(server string, name Name) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/scopes/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPutScopeRequest calls the generic PutScope builder with application/json body
+func NewPutScopeRequest(server string, name Name, body PutScopeJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPutScopeRequestWithBody(server, name, "application/json", bodyReader)
+}
+
+// NewPutScopeRequestWithBody constructs an http.Request for the PutScope method, with any body, and a specified content type
+func NewPutScopeRequestWithBody(server string, name Name, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/scopes/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewGetSetupStatusRequest constructs an http.Request for the GetSetupStatus method
 func NewGetSetupStatusRequest(server string) (*http.Request, error) {
 	var err error
@@ -6125,6 +6529,63 @@ type ClientWithResponsesInterface interface {
 	//
 	// Corresponds with GET /runs/{id}/log (the `GetRunLog` operationId).
 	GetRunLogWithResponse(ctx context.Context, id ID, params *GetRunLogParams, reqEditors ...RequestEditorFn) (*GetRunLogResponse, error)
+
+	// ListScopesWithResponse List scopes.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /scopes (the `ListScopes` operationId).
+	ListScopesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListScopesResponse, error)
+
+	// CreateScopeWithBodyWithResponse Create a scope.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /scopes (the `CreateScope` operationId).
+	CreateScopeWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateScopeResponse, error)
+
+	// CreateScopeWithResponse Create a scope.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /scopes (the `CreateScope` operationId).
+	CreateScopeWithResponse(ctx context.Context, body CreateScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateScopeResponse, error)
+
+	// DeleteScopeWithResponse Delete. Fails with 409 while users are still assigned to it.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /scopes/{name} (the `DeleteScope` operationId).
+	DeleteScopeWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*DeleteScopeResponse, error)
+
+	// GetScopeWithResponse Get one.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with GET /scopes/{name} (the `GetScope` operationId).
+	GetScopeWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*GetScopeResponse, error)
+
+	// PutScopeWithBodyWithResponse Create or replace.
+	//
+	// Creates the object when it does not exist (201) and replaces it
+	// otherwise (200). When metadata.resourceVersion is set, the call fails
+	// with 409 if the object changed since that version was read.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /scopes/{name} (the `PutScope` operationId).
+	PutScopeWithBodyWithResponse(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutScopeResponse, error)
+
+	// PutScopeWithResponse Create or replace.
+	//
+	// Creates the object when it does not exist (201) and replaces it
+	// otherwise (200). When metadata.resourceVersion is set, the call fails
+	// with 409 if the object changed since that version was read.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /scopes/{name} (the `PutScope` operationId).
+	PutScopeWithResponse(ctx context.Context, name Name, body PutScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*PutScopeResponse, error)
 
 	// GetSetupStatusWithResponse Report whether first-time setup is still required.
 	//
@@ -8436,6 +8897,246 @@ func (r GetRunLogResponse) ContentType() string {
 	return ""
 }
 
+type ListScopesResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *ScopeList
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r ListScopesResponse) GetJSON200() *ScopeList {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r ListScopesResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r ListScopesResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r ListScopesResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListScopesResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r ListScopesResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type CreateScopeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Scope
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateScopeResponse) GetJSON201() *Scope {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateScopeResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateScopeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateScopeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateScopeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateScopeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteScopeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DeleteScopeResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteScopeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteScopeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteScopeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteScopeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type GetScopeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Scope
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r GetScopeResponse) GetJSON200() *Scope {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r GetScopeResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r GetScopeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r GetScopeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetScopeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r GetScopeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PutScopeResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *Scope
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *Scope
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PutScopeResponse) GetJSON200() *Scope {
+	return r.JSON200
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r PutScopeResponse) GetJSON201() *Scope {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r PutScopeResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PutScopeResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PutScopeResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PutScopeResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PutScopeResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetSetupStatusResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -10017,6 +10718,105 @@ func (c *ClientWithResponses) GetRunLogWithResponse(ctx context.Context, id ID, 
 		return nil, err
 	}
 	return ParseGetRunLogResponse(rsp)
+}
+
+// ListScopesWithResponse List scopes.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /scopes (the `ListScopes` operationId).
+func (c *ClientWithResponses) ListScopesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListScopesResponse, error) {
+	rsp, err := c.ListScopes(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListScopesResponse(rsp)
+}
+
+// CreateScopeWithBodyWithResponse Create a scope.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /scopes (the `CreateScope` operationId).
+func (c *ClientWithResponses) CreateScopeWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateScopeResponse, error) {
+	rsp, err := c.CreateScopeWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateScopeResponse(rsp)
+}
+
+// CreateScopeWithResponse Create a scope.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /scopes (the `CreateScope` operationId).
+func (c *ClientWithResponses) CreateScopeWithResponse(ctx context.Context, body CreateScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateScopeResponse, error) {
+	rsp, err := c.CreateScope(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateScopeResponse(rsp)
+}
+
+// DeleteScopeWithResponse Delete. Fails with 409 while users are still assigned to it.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /scopes/{name} (the `DeleteScope` operationId).
+func (c *ClientWithResponses) DeleteScopeWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*DeleteScopeResponse, error) {
+	rsp, err := c.DeleteScope(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteScopeResponse(rsp)
+}
+
+// GetScopeWithResponse Get one.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with GET /scopes/{name} (the `GetScope` operationId).
+func (c *ClientWithResponses) GetScopeWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*GetScopeResponse, error) {
+	rsp, err := c.GetScope(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetScopeResponse(rsp)
+}
+
+// PutScopeWithBodyWithResponse Create or replace.
+//
+// Creates the object when it does not exist (201) and replaces it
+// otherwise (200). When metadata.resourceVersion is set, the call fails
+// with 409 if the object changed since that version was read.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /scopes/{name} (the `PutScope` operationId).
+func (c *ClientWithResponses) PutScopeWithBodyWithResponse(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutScopeResponse, error) {
+	rsp, err := c.PutScopeWithBody(ctx, name, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutScopeResponse(rsp)
+}
+
+// PutScopeWithResponse Create or replace.
+//
+// Creates the object when it does not exist (201) and replaces it
+// otherwise (200). When metadata.resourceVersion is set, the call fails
+// with 409 if the object changed since that version was read.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /scopes/{name} (the `PutScope` operationId).
+func (c *ClientWithResponses) PutScopeWithResponse(ctx context.Context, name Name, body PutScopeJSONRequestBody, reqEditors ...RequestEditorFn) (*PutScopeResponse, error) {
+	rsp, err := c.PutScope(ctx, name, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutScopeResponse(rsp)
 }
 
 // GetSetupStatusWithResponse Report whether first-time setup is still required.
@@ -11784,6 +12584,174 @@ func ParseGetRunLogResponse(rsp *http.Response) (*GetRunLogResponse, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListScopesResponse parses an HTTP response from a ListScopesWithResponse call
+func ParseListScopesResponse(rsp *http.Response) (*ListScopesResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListScopesResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ScopeList
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateScopeResponse parses an HTTP response from a CreateScopeWithResponse call
+func ParseCreateScopeResponse(rsp *http.Response) (*CreateScopeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateScopeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Scope
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteScopeResponse parses an HTTP response from a DeleteScopeWithResponse call
+func ParseDeleteScopeResponse(rsp *http.Response) (*DeleteScopeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteScopeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetScopeResponse parses an HTTP response from a GetScopeWithResponse call
+func ParseGetScopeResponse(rsp *http.Response) (*GetScopeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetScopeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Scope
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePutScopeResponse parses an HTTP response from a PutScopeWithResponse call
+func ParsePutScopeResponse(rsp *http.Response) (*PutScopeResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PutScopeResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest Scope
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest Scope
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Problem

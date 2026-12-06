@@ -60,6 +60,10 @@ var resources = []resource{
 	{plural: "output-groups", singular: "output-group", aliases: []string{"og"}, kind: "OutputGroup", path: "/output-groups", columns: []column{
 		{header: "NAME", path: "metadata.name"}, {header: "TARGETS", path: "spec.targets.name"}, {header: "DEVICES", path: "status.devices"},
 	}},
+	{plural: "scopes", singular: "scope", kind: "Scope", path: "/scopes", columns: []column{
+		{header: "NAME", path: "metadata.name"}, {header: "DEVICE GROUPS", path: "spec.deviceGroups"}, {header: "LABELS", path: "spec.labels"},
+		{header: "OUTPUT GROUPS", path: "spec.outputGroups"}, {header: "DEVICES", path: "status.devices"}, {header: "USERS", path: "status.users"},
+	}},
 	{plural: "credentials", singular: "credential", aliases: []string{"cred"}, kind: "Credential", path: "/credentials", columns: []column{
 		{header: "NAME", path: "metadata.name"}, {header: "USERNAME", path: "spec.username"}, {header: "PASSWORD", path: "status.hasPassword"},
 		{header: "KEY", path: "status.hasPrivateKey"}, {header: "ENABLE", path: "status.hasEnablePassword"}, {header: "USED BY", path: "status.usedBy"},
@@ -317,7 +321,7 @@ func applyCmd() *Command {
 				return err
 			}
 			// Apply in dependency order so references resolve.
-			order := map[string]int{"Credential": 0, "AccessProfile": 1, "BackupGroup": 2, "OutputGroup": 3, "Device": 4}
+			order := map[string]int{"Credential": 0, "AccessProfile": 1, "BackupGroup": 2, "OutputGroup": 3, "Scope": 4, "Device": 5}
 			sort.SliceStable(docs, func(i, j int) bool { return order[docs[i].kind] < order[docs[j].kind] })
 			failed := 0
 			for _, d := range docs {

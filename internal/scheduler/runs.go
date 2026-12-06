@@ -145,6 +145,9 @@ type RunFilter struct {
 	// Before returns runs created before the run with this ID, for paging.
 	// Run IDs sort by creation time.
 	Before string
+	// Devices, when not nil, limits runs to these devices; an empty slice
+	// matches nothing.
+	Devices []string
 }
 
 // ListRuns returns runs, newest first.
@@ -164,6 +167,15 @@ func (s *Scheduler) ListRuns(ctx context.Context, f RunFilter) ([]Run, error) {
 	if f.Before != "" {
 		where = append(where, "id < ?")
 		args = append(args, f.Before)
+	}
+	if f.Devices != nil {
+		if len(f.Devices) == 0 {
+			return []Run{}, nil
+		}
+		where = append(where, "device IN (?"+strings.Repeat(", ?", len(f.Devices)-1)+")")
+		for _, d := range f.Devices {
+			args = append(args, d)
+		}
 	}
 	limit := f.Limit
 	if limit <= 0 || limit > 1000 {

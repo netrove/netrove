@@ -842,6 +842,41 @@ type Schedule struct {
 	Timezone *string `json:"timezone,omitempty"`
 }
 
+// Scope defines model for Scope.
+type Scope struct {
+	// Kind Example: Scope
+	Kind     *string    `json:"kind,omitempty"`
+	Metadata ObjectMeta `json:"metadata"`
+
+	// Spec A device is in the scope when its group is one of deviceGroups (if set) and it has every label in labels (if set). Set at least one.
+	Spec   ScopeSpec    `json:"spec"`
+	Status *ScopeStatus `json:"status,omitempty"`
+}
+
+// ScopeList defines model for ScopeList.
+type ScopeList struct {
+	Items []Scope `json:"items"`
+}
+
+// ScopeSpec A device is in the scope when its group is one of deviceGroups (if set) and it has every label in labels (if set). Set at least one.
+type ScopeSpec struct {
+	// DeviceGroups Example: ["dc-east"]
+	DeviceGroups *[]string `json:"deviceGroups,omitempty"`
+
+	// Labels Example: {"site":"chicago"}
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// OutputGroups Output groups the scope's devices may use; empty allows any.
+	OutputGroups *[]string `json:"outputGroups,omitempty"`
+}
+
+// ScopeStatus defines model for ScopeStatus.
+type ScopeStatus struct {
+	// Devices Devices in the scope.
+	Devices int      `json:"devices"`
+	Users   []string `json:"users"`
+}
+
 // Session defines model for Session.
 type Session struct {
 	ExpiresAt time.Time `json:"expiresAt"`
@@ -952,8 +987,11 @@ type User struct {
 	// Role Built-in role. viewer reads configurations and status; operator can
 	// also run backups and manage devices; admin can also manage
 	// credentials, settings and users.
-	Role     Role   `json:"role"`
-	Username string `json:"username"`
+	Role Role `json:"role"`
+
+	// Scopes Scopes limiting which devices the user sees; empty means every device. Admins always see every device.
+	Scopes   *[]string `json:"scopes,omitempty"`
+	Username string    `json:"username"`
 }
 
 // UserCreate defines model for UserCreate.
@@ -963,8 +1001,11 @@ type UserCreate struct {
 	// Role Built-in role. viewer reads configurations and status; operator can
 	// also run backups and manage devices; admin can also manage
 	// credentials, settings and users.
-	Role     Role   `json:"role"`
-	Username string `json:"username"`
+	Role Role `json:"role"`
+
+	// Scopes Scopes limiting which devices the user sees; leave empty for every device. Not allowed for admins.
+	Scopes   *[]string `json:"scopes,omitempty"`
+	Username string    `json:"username"`
 }
 
 // UserList defines model for UserList.
@@ -983,6 +1024,9 @@ type UserUpdate struct {
 	// also run backups and manage devices; admin can also manage
 	// credentials, settings and users.
 	Role *Role `json:"role,omitempty"`
+
+	// Scopes Replaces the user's scopes; an empty list removes them. Not allowed for admins.
+	Scopes *[]string `json:"scopes,omitempty"`
 }
 
 // VersionInfo defines model for VersionInfo.
@@ -1109,6 +1153,12 @@ type CreateOutputGroupJSONRequestBody = OutputGroup
 
 // PutOutputGroupJSONRequestBody defines body for PutOutputGroup for application/json ContentType.
 type PutOutputGroupJSONRequestBody = OutputGroup
+
+// CreateScopeJSONRequestBody defines body for CreateScope for application/json ContentType.
+type CreateScopeJSONRequestBody = Scope
+
+// PutScopeJSONRequestBody defines body for PutScope for application/json ContentType.
+type PutScopeJSONRequestBody = Scope
 
 // CompleteSetupJSONRequestBody defines body for CompleteSetup for application/json ContentType.
 type CompleteSetupJSONRequestBody = SetupRequest
@@ -1262,6 +1312,21 @@ type ServerInterface interface {
 	// GetRunLog Get a run's log, line by line.
 	// (GET /runs/{id}/log)
 	GetRunLog(w http.ResponseWriter, r *http.Request, id ID, params GetRunLogParams)
+	// ListScopes List scopes.
+	// (GET /scopes)
+	ListScopes(w http.ResponseWriter, r *http.Request)
+	// CreateScope Create a scope.
+	// (POST /scopes)
+	CreateScope(w http.ResponseWriter, r *http.Request)
+	// DeleteScope Delete. Fails with 409 while users are still assigned to it.
+	// (DELETE /scopes/{name})
+	DeleteScope(w http.ResponseWriter, r *http.Request, name Name)
+	// GetScope Get one.
+	// (GET /scopes/{name})
+	GetScope(w http.ResponseWriter, r *http.Request, name Name)
+	// PutScope Create or replace.
+	// (PUT /scopes/{name})
+	PutScope(w http.ResponseWriter, r *http.Request, name Name)
 	// GetSetupStatus Report whether first-time setup is still required.
 	// (GET /setup)
 	GetSetupStatus(w http.ResponseWriter, r *http.Request)
@@ -2462,6 +2527,112 @@ func (siw *ServerInterfaceWrapper) GetRunLog(w http.ResponseWriter, r *http.Requ
 	handler.ServeHTTP(w, r)
 }
 
+// ListScopes operation middleware
+func (siw *ServerInterfaceWrapper) ListScopes(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListScopes(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateScope operation middleware
+func (siw *ServerInterfaceWrapper) CreateScope(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateScope(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteScope operation middleware
+func (siw *ServerInterfaceWrapper) DeleteScope(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteScope(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// GetScope operation middleware
+func (siw *ServerInterfaceWrapper) GetScope(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetScope(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutScope operation middleware
+func (siw *ServerInterfaceWrapper) PutScope(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutScope(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // GetSetupStatus operation middleware
 func (siw *ServerInterfaceWrapper) GetSetupStatus(w http.ResponseWriter, r *http.Request) {
 
@@ -2862,6 +3033,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/access-profiles/{name}", wrapper.DeleteAccessProfile)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/access-profiles/{name}", wrapper.GetAccessProfile)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/access-profiles/{name}", wrapper.PutAccessProfile)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/scopes", wrapper.ListScopes)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/scopes", wrapper.CreateScope)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/scopes/{name}", wrapper.DeleteScope)
+	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/scopes/{name}", wrapper.GetScope)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/scopes/{name}", wrapper.PutScope)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/backup-groups", wrapper.ListBackupGroups)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/backup-groups", wrapper.CreateBackupGroup)
 	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/backup-groups/{name}", wrapper.DeleteBackupGroup)
@@ -4740,6 +4916,209 @@ func (response GetRunLogdefaultApplicationProblemPlusJSONResponse) VisitGetRunLo
 	return err
 }
 
+type ListScopesRequestObject struct {
+}
+
+type ListScopesResponseObject interface {
+	VisitListScopesResponse(w http.ResponseWriter) error
+}
+
+type ListScopes200JSONResponse ScopeList
+
+func (response ListScopes200JSONResponse) VisitListScopesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type ListScopesdefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response ListScopesdefaultApplicationProblemPlusJSONResponse) VisitListScopesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateScopeRequestObject struct {
+	Body *CreateScopeJSONRequestBody
+}
+
+type CreateScopeResponseObject interface {
+	VisitCreateScopeResponse(w http.ResponseWriter) error
+}
+
+type CreateScope201JSONResponse Scope
+
+func (response CreateScope201JSONResponse) VisitCreateScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateScopedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateScopedefaultApplicationProblemPlusJSONResponse) VisitCreateScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteScopeRequestObject struct {
+	Name Name `json:"name"`
+}
+
+type DeleteScopeResponseObject interface {
+	VisitDeleteScopeResponse(w http.ResponseWriter) error
+}
+
+type DeleteScope204Response struct {
+}
+
+func (response DeleteScope204Response) VisitDeleteScopeResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteScopedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteScopedefaultApplicationProblemPlusJSONResponse) VisitDeleteScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScopeRequestObject struct {
+	Name Name `json:"name"`
+}
+
+type GetScopeResponseObject interface {
+	VisitGetScopeResponse(w http.ResponseWriter) error
+}
+
+type GetScope200JSONResponse Scope
+
+func (response GetScope200JSONResponse) VisitGetScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type GetScopedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response GetScopedefaultApplicationProblemPlusJSONResponse) VisitGetScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutScopeRequestObject struct {
+	Name Name `json:"name"`
+	Body *PutScopeJSONRequestBody
+}
+
+type PutScopeResponseObject interface {
+	VisitPutScopeResponse(w http.ResponseWriter) error
+}
+
+type PutScope200JSONResponse Scope
+
+func (response PutScope200JSONResponse) VisitPutScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutScope201JSONResponse Scope
+
+func (response PutScope201JSONResponse) VisitPutScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutScopedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PutScopedefaultApplicationProblemPlusJSONResponse) VisitPutScopeResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type GetSetupStatusRequestObject struct {
 }
 
@@ -5425,6 +5804,21 @@ type StrictServerInterface interface {
 	// GetRunLog Get a run's log, line by line.
 	// (GET /runs/{id}/log)
 	GetRunLog(ctx context.Context, request GetRunLogRequestObject) (GetRunLogResponseObject, error)
+	// ListScopes List scopes.
+	// (GET /scopes)
+	ListScopes(ctx context.Context, request ListScopesRequestObject) (ListScopesResponseObject, error)
+	// CreateScope Create a scope.
+	// (POST /scopes)
+	CreateScope(ctx context.Context, request CreateScopeRequestObject) (CreateScopeResponseObject, error)
+	// DeleteScope Delete. Fails with 409 while users are still assigned to it.
+	// (DELETE /scopes/{name})
+	DeleteScope(ctx context.Context, request DeleteScopeRequestObject) (DeleteScopeResponseObject, error)
+	// GetScope Get one.
+	// (GET /scopes/{name})
+	GetScope(ctx context.Context, request GetScopeRequestObject) (GetScopeResponseObject, error)
+	// PutScope Create or replace.
+	// (PUT /scopes/{name})
+	PutScope(ctx context.Context, request PutScopeRequestObject) (PutScopeResponseObject, error)
 	// GetSetupStatus Report whether first-time setup is still required.
 	// (GET /setup)
 	GetSetupStatus(ctx context.Context, request GetSetupStatusRequestObject) (GetSetupStatusResponseObject, error)
@@ -6806,6 +7200,146 @@ func (sh *strictHandler) GetRunLog(w http.ResponseWriter, r *http.Request, id ID
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetRunLogResponseObject); ok {
 		if err := validResponse.VisitGetRunLogResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// ListScopes operation middleware
+func (sh *strictHandler) ListScopes(w http.ResponseWriter, r *http.Request) {
+	var request ListScopesRequestObject
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.ListScopes(ctx, request.(ListScopesRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "ListScopes")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(ListScopesResponseObject); ok {
+		if err := validResponse.VisitListScopesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateScope operation middleware
+func (sh *strictHandler) CreateScope(w http.ResponseWriter, r *http.Request) {
+	var request CreateScopeRequestObject
+
+	var body CreateScopeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateScope(ctx, request.(CreateScopeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateScope")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateScopeResponseObject); ok {
+		if err := validResponse.VisitCreateScopeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteScope operation middleware
+func (sh *strictHandler) DeleteScope(w http.ResponseWriter, r *http.Request, name Name) {
+	var request DeleteScopeRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteScope(ctx, request.(DeleteScopeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteScope")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteScopeResponseObject); ok {
+		if err := validResponse.VisitDeleteScopeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// GetScope operation middleware
+func (sh *strictHandler) GetScope(w http.ResponseWriter, r *http.Request, name Name) {
+	var request GetScopeRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.GetScope(ctx, request.(GetScopeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "GetScope")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(GetScopeResponseObject); ok {
+		if err := validResponse.VisitGetScopeResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutScope operation middleware
+func (sh *strictHandler) PutScope(w http.ResponseWriter, r *http.Request, name Name) {
+	var request PutScopeRequestObject
+
+	request.Name = name
+
+	var body PutScopeJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutScope(ctx, request.(PutScopeRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutScope")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutScopeResponseObject); ok {
+		if err := validResponse.VisitPutScopeResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

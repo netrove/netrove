@@ -68,6 +68,7 @@ var kindOf = map[string]string{
 	tblBackupGroups:   "backup group",
 	tblOutputGroups:   "output group",
 	tblDevices:        "device",
+	tblScopes:         "scope",
 }
 
 type queryer interface {

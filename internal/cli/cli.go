@@ -63,6 +63,7 @@ func Root() *Command {
 			whoamiCmd(),
 			getCmd(),
 			createCmd(),
+			setCmd(),
 			deleteCmd(),
 			applyCmd(),
 			importCmd(),

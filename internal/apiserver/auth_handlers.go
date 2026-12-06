@@ -11,14 +11,27 @@ import (
 	"github.com/netrove/netrove/internal/validate"
 )
 
-func toAPIUser(u auth.User) apigen.User {
+func toAPIUser(u auth.User, scopes []string) apigen.User {
+	if scopes == nil {
+		scopes = []string{}
+	}
 	return apigen.User{
 		Username:    u.Username,
 		Role:        apigen.Role(u.Role),
 		Disabled:    u.Disabled,
 		CreatedAt:   u.CreatedAt,
 		LastLoginAt: u.LastLoginAt,
+		Scopes:      &scopes,
 	}
+}
+
+// apiUser returns a user with their scopes.
+func (s *Server) apiUser(ctx context.Context, u auth.User) (apigen.User, error) {
+	scopes, err := s.userScopes(ctx, u)
+	if err != nil {
+		return apigen.User{}, err
+	}
+	return toAPIUser(u, scopes), nil
 }
 
 func toAPIToken(t auth.Token) apigen.Token {
@@ -88,7 +101,7 @@ func (s *Server) CompleteSetup(ctx context.Context, r apigen.CompleteSetupReques
 	}
 	s.Log.InfoContext(ctx, "first-time setup completed", "admin", u.Username)
 	return apigen.CompleteSetup201JSONResponse{
-		Body:    apigen.Session{Token: tok, ExpiresAt: exp, User: toAPIUser(u)},
+		Body:    apigen.Session{Token: tok, ExpiresAt: exp, User: toAPIUser(u, nil)},
 		Headers: apigen.CompleteSetup201ResponseHeaders{SetCookie: sessionCookie(ctx, tok, exp)},
 	}, nil
 }
@@ -106,8 +119,12 @@ func (s *Server) Login(ctx context.Context, r apigen.LoginRequestObject) (apigen
 	if err != nil {
 		return nil, err
 	}
+	user, err := s.apiUser(ctx, u)
+	if err != nil {
+		return nil, err
+	}
 	return apigen.Login200JSONResponse{
-		Body:    apigen.Session{Token: tok, ExpiresAt: exp, User: toAPIUser(u)},
+		Body:    apigen.Session{Token: tok, ExpiresAt: exp, User: user},
 		Headers: apigen.Login200ResponseHeaders{SetCookie: sessionCookie(ctx, tok, exp)},
 	}, nil
 }
@@ -123,7 +140,11 @@ func (s *Server) Logout(ctx context.Context, _ apigen.LogoutRequestObject) (apig
 
 // Whoami implements GET /whoami.
 func (s *Server) Whoami(ctx context.Context, _ apigen.WhoamiRequestObject) (apigen.WhoamiResponseObject, error) {
-	return apigen.Whoami200JSONResponse(toAPIUser(mustPrincipal(ctx).User)), nil
+	out, err := s.apiUser(ctx, mustPrincipal(ctx).User)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.Whoami200JSONResponse(out), nil
 }
 
 // ListTokens implements GET /tokens.
@@ -174,9 +195,13 @@ func (s *Server) ListUsers(ctx context.Context, _ apigen.ListUsersRequestObject)
 	if err != nil {
 		return nil, err
 	}
+	scopes, err := s.Auth.AllUserScopes(ctx)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]apigen.User, 0, len(users))
 	for _, u := range users {
-		items = append(items, toAPIUser(u))
+		items = append(items, toAPIUser(u, scopes[u.ID]))
 	}
 	return apigen.ListUsers200JSONResponse{Items: items}, nil
 }
@@ -186,11 +211,27 @@ func (s *Server) CreateUser(ctx context.Context, r apigen.CreateUserRequestObjec
 	if r.Body == nil {
 		return nil, errNoBody
 	}
+	var scopes []string
+	if r.Body.Scopes != nil {
+		scopes = sortedCopy(*r.Body.Scopes)
+	}
+	if err := s.checkUserScopes(ctx, auth.Role(r.Body.Role), scopes); err != nil {
+		return nil, err
+	}
 	u, err := s.Auth.CreateUser(ctx, r.Body.Username, r.Body.Password, auth.Role(r.Body.Role))
 	if err != nil {
 		return nil, err
 	}
-	return apigen.CreateUser201JSONResponse(toAPIUser(u)), nil
+	if len(scopes) > 0 {
+		if err := s.Auth.SetUserScopes(ctx, u.Username, scopes); err != nil {
+			return nil, err
+		}
+	}
+	out, err := s.apiUser(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.CreateUser201JSONResponse(out), nil
 }
 
 // GetUser implements GET /users/{username}.
@@ -199,7 +240,11 @@ func (s *Server) GetUser(ctx context.Context, r apigen.GetUserRequestObject) (ap
 	if err != nil {
 		return nil, err
 	}
-	return apigen.GetUser200JSONResponse(toAPIUser(u)), nil
+	out, err := s.apiUser(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetUser200JSONResponse(out), nil
 }
 
 // UpdateUser implements PATCH /users/{username}.
@@ -212,11 +257,43 @@ func (s *Server) UpdateUser(ctx context.Context, r apigen.UpdateUserRequestObjec
 		role := auth.Role(*r.Body.Role)
 		upd.Role = &role
 	}
+	// Check the scopes against the role the user will have.
+	if r.Body.Scopes != nil || upd.Role != nil {
+		if r.Body.Scopes != nil && !mustPrincipal(ctx).User.Role.Includes(auth.Admin) {
+			return nil, errScopesAdminOnly
+		}
+		target, err := s.Auth.GetUser(ctx, r.Username)
+		if err != nil {
+			return nil, err
+		}
+		role := target.Role
+		if upd.Role != nil {
+			role = *upd.Role
+		}
+		var scopes []string
+		if r.Body.Scopes != nil {
+			scopes = *r.Body.Scopes
+		} else if scopes, err = s.userScopes(ctx, target); err != nil {
+			return nil, err
+		}
+		if err := s.checkUserScopes(ctx, role, scopes); err != nil {
+			return nil, err
+		}
+	}
 	u, err := s.Auth.UpdateUser(ctx, mustPrincipal(ctx), r.Username, upd)
 	if err != nil {
 		return nil, err
 	}
-	return apigen.UpdateUser200JSONResponse(toAPIUser(u)), nil
+	if r.Body.Scopes != nil {
+		if err := s.Auth.SetUserScopes(ctx, u.Username, sortedCopy(*r.Body.Scopes)); err != nil {
+			return nil, err
+		}
+	}
+	out, err := s.apiUser(ctx, u)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.UpdateUser200JSONResponse(out), nil
 }
 
 // DeleteUser implements DELETE /users/{username}.

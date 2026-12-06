@@ -72,6 +72,13 @@ var operationAccess = map[string]access{
 	"PutCredential":    {role: auth.Admin},
 	"DeleteCredential": {role: auth.Admin},
 
+	// Scopes decide who sees which devices, so only admins manage them.
+	"ListScopes":  {role: auth.Admin},
+	"GetScope":    {role: auth.Admin},
+	"CreateScope": {role: auth.Admin},
+	"PutScope":    {role: auth.Admin},
+	"DeleteScope": {role: auth.Admin},
+
 	"ListAccessProfiles":  {role: auth.Viewer},
 	"GetAccessProfile":    {role: auth.Viewer},
 	"CreateAccessProfile": {role: auth.Admin},

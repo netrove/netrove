@@ -207,7 +207,7 @@ func TestEndToEndWithLocalCollector(t *testing.T) {
 		}
 
 		var buf bytes.Buffer
-		if err := metrics.Write(ctx, db, &buf, time.Now()); err != nil {
+		if err := metrics.Write(ctx, db, &buf, time.Now(), true); err != nil {
 			t.Fatal(err)
 		}
 		for _, want := range []string{

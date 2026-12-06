@@ -59,6 +59,24 @@ Built-in roles: **viewer** reads configurations and status, **operator** can
 also run backups and manage devices, **admin** can also manage credentials,
 settings and users.
 
+Scopes keep departments apart. A scope selects devices by device group,
+labels or both, and can limit which output groups those devices use (for
+example a separate git repository). A viewer or operator given scopes sees
+only the devices in them: other devices, their runs, logs, versions and
+diffs do not appear anywhere in the API, the CLI or the UI, and new or
+changed devices must stay inside the scopes. Users without scopes and admins
+see every device.
+
+```sh
+netrove create scope east --device-groups dc-east --output-groups east-git
+netrove create user eva --role operator --scopes east
+netrove set user eva --all-devices   # remove the restriction
+```
+
+`/metrics` includes per-device series only for an API token of an admin or
+of a user without scopes (`Authorization: Bearer ...`); otherwise it reports
+totals only.
+
 ## Adding devices
 
 Every device gets four assignments: a **template** (what kind of device it
