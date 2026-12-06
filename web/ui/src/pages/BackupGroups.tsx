@@ -4,11 +4,12 @@ import { api, call, type S } from "../api/client";
 import { useAction, useBackupGroups, useDevices, useRuns } from "../lib/queries";
 import { canOperate, isAdmin, useSession } from "../lib/session";
 import { deviceState, DeviceStatePill, RunStatePill } from "../lib/status";
-import { ago, until } from "../lib/format";
+import { ago, plural, until } from "../lib/format";
 import { DataTable, SimpleTable } from "../components/DataTable";
 import { ConfirmDelete, ErrorBox, KV, Loading, Pill, Section } from "../components/ui";
 import { compact, Field, num } from "../components/forms";
 import { QueueChart, RunRateChart } from "../components/charts";
+import { SchedulePreview } from "../components/SchedulePreview";
 
 type Group = S["BackupGroup"];
 const path = (n: string) => `/backup-groups/${encodeURIComponent(n)}`;
@@ -17,6 +18,7 @@ export function scheduleText(s?: S["Schedule"]): string {
   if (!s) return "—";
   if (s.every) return `every ${s.every}`;
   if (s.dailyAt) return `daily at ${s.dailyAt} ${s.timezone ?? "UTC"}`;
+  if (s.cron) return `cron ${s.cron} (${s.timezone ?? "UTC"})`;
   return "—";
 }
 
@@ -82,7 +84,8 @@ function GroupForm({ group }: { group?: Group }) {
     return {
       name: group?.metadata.name ?? "",
       description: group?.metadata.description ?? "",
-      mode: s?.schedule?.dailyAt ? "daily" : "every",
+      mode: s?.schedule?.cron ? "cron" : s?.schedule?.dailyAt ? "daily" : "every",
+      cron: s?.schedule?.cron ?? "0 2 * * *",
       every: s?.schedule?.every ?? "4h",
       dailyAt: s?.schedule?.dailyAt ?? "02:00",
       timezone: s?.schedule?.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? "UTC",
@@ -100,12 +103,15 @@ function GroupForm({ group }: { group?: Group }) {
   useEffect(() => setF(init()), [group?.metadata.resourceVersion]); // eslint-disable-line react-hooks/exhaustive-deps
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
+  const schedule: S["Schedule"] =
+    f.mode === "every" ? { every: f.every } : f.mode === "cron" ? { cron: f.cron, timezone: f.timezone } : { dailyAt: f.dailyAt, timezone: f.timezone };
+
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const body: Group = {
       metadata: compact({ name: f.name, description: f.description, labels: group?.metadata.labels, resourceVersion: group?.metadata.resourceVersion }),
       spec: {
-        schedule: f.mode === "every" ? { every: f.every } : { dailyAt: f.dailyAt, timezone: f.timezone },
+        schedule,
         concurrency: num(f.concurrency),
         priority: num(f.priority),
         paused: f.paused,
@@ -129,22 +135,39 @@ function GroupForm({ group }: { group?: Group }) {
         <select value={f.mode} onChange={set("mode")}>
           <option value="every">At an interval</option>
           <option value="daily">Daily at a time</option>
+          <option value="cron">Cron expression</option>
         </select>
       </label>
-      {f.mode === "every" ? (
+      {f.mode === "every" && (
         <Field label="Every" hint="At least 5m. Start times are spread across the interval.">
           <input value={f.every} onChange={set("every")} required placeholder="4h" />
         </Field>
-      ) : (
-        <>
-          <Field label="At (HH:MM)" hint="Start times are spread over the following 30 minutes.">
-            <input value={f.dailyAt} onChange={set("dailyAt")} required pattern="\d{2}:\d{2}" />
-          </Field>
-          <Field label="Time zone">
-            <input value={f.timezone} onChange={set("timezone")} placeholder="America/Chicago" />
-          </Field>
-        </>
       )}
+      {f.mode === "daily" && (
+        <Field label="At (HH:MM)" hint="Start times are spread over the following 30 minutes.">
+          <input value={f.dailyAt} onChange={set("dailyAt")} required pattern="\d{2}:\d{2}" />
+        </Field>
+      )}
+      {f.mode === "cron" && (
+        <Field label="Cron (minute hour day month weekday)" hint="Five fields, or @hourly, @daily, @weekly. Runs must be at least 5m apart.">
+          <input value={f.cron} onChange={set("cron")} required placeholder="0 2,14 * * 1-5" spellCheck={false} style={{ fontFamily: "var(--mono)" }} />
+        </Field>
+      )}
+      {f.mode !== "every" && (
+        <Field label="Time zone">
+          <input value={f.timezone} onChange={set("timezone")} placeholder="America/Chicago" list="netrove-timezones" />
+        </Field>
+      )}
+      {f.mode !== "every" && (
+        <datalist id="netrove-timezones">
+          {Intl.supportedValuesOf("timeZone").map((z) => (
+            <option key={z} value={z} />
+          ))}
+        </datalist>
+      )}
+      <div className="wide">
+        <SchedulePreview schedule={schedule} />
+      </div>
       <Field label="Concurrency" hint="Maximum backups running at once for this group">
         <input value={f.concurrency} onChange={set("concurrency")} inputMode="numeric" />
       </Field>
@@ -244,7 +267,8 @@ export function BackupGroupDetail() {
           <QueueChart backupGroup={name} />
         </Section>
       </div>
-      <Section title="Next 24 hours" extra={`${ticks.length} scheduled runs`}>
+      <Section title="Next 24 hours" extra={plural(ticks.length, "device") + " due"}>
+        <SchedulePreview schedule={g.spec.schedule ?? {}} />
         <div className="timeline" aria-label="Scheduled runs" style={{ position: "relative", height: 56, background: "var(--panel2)", border: "1px solid var(--line)", borderRadius: 4, margin: "6px 0 4px" }}>
           {ticks.map((t, i) => (
             <i
