@@ -14,6 +14,7 @@ import (
 	"github.com/netrove/netrove/api"
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/nodes"
 	"github.com/netrove/netrove/internal/output"
 	"github.com/netrove/netrove/internal/scheduler"
 	"github.com/netrove/netrove/internal/secrets"
@@ -35,7 +36,7 @@ type env struct {
 	outs  *output.Service
 }
 
-func newEnv(t *testing.T) *env {
+func newEnv(t *testing.T, opts ...func(*Deps)) *env {
 	t.Helper()
 	tgt := storetest.Targets(t)[0] // SQLite; the service tests cover the other databases
 	db, err := store.Open(context.Background(), tgt.URL, nil)
@@ -60,7 +61,11 @@ func newEnv(t *testing.T) *env {
 	sched := scheduler.New(db, inv, vs, nil)
 	outs := output.New(db, inv, vs, t.TempDir(), nil)
 	sched.OnVersion = func(ctx context.Context, r *scheduler.Run, v *versions.Version) { _ = outs.Enqueue(ctx, r.Device, v) }
-	srv := httptest.NewServer(New(Deps{Auth: a, Inventory: inv, Scheduler: sched, Versions: vs, Outputs: outs}).Handler())
+	deps := Deps{Auth: a, Inventory: inv, Scheduler: sched, Versions: vs, Outputs: outs, Nodes: nodes.New(db)}
+	for _, o := range opts {
+		o(&deps)
+	}
+	srv := httptest.NewServer(New(deps).Handler())
 	t.Cleanup(srv.Close)
 	return &env{t: t, srv: srv, auth: a, db: db, inv: inv, sched: sched, outs: outs}
 }

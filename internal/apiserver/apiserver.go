@@ -42,6 +42,9 @@ type Deps struct {
 	// CertSHA256 returns the SHA-256 of the serving TLS certificate, or ""
 	// when the controller serves plain HTTP.
 	CertSHA256 func() string
+	// ExternalURL is the URL collectors and links should use to reach the
+	// controller, when the operator configured one.
+	ExternalURL string
 }
 
 // Server implements apigen.StrictServerInterface.
@@ -101,6 +104,7 @@ const (
 
 type requestInfo struct {
 	clientIP   string
+	host       string // the Host the client used, or X-Forwarded-Host
 	secure     bool
 	viaCookie  bool
 	csrfHeader bool
@@ -116,6 +120,7 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		info := &requestInfo{
 			clientIP:   clientIP(r),
+			host:       requestHost(r),
 			secure:     r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
 			csrfHeader: r.Header.Get(CSRFHeader) != "",
 			unsafe:     r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions,

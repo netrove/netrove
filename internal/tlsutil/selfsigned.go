@@ -17,20 +17,23 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
 // Load returns a TLS config using certFile and keyFile when both are set.
 // Otherwise it loads, or creates on first use, a self-signed certificate in
-// dir. The second return value reports whether the certificate is self-signed.
-func Load(certFile, keyFile, dir string) (*tls.Config, bool, error) {
+// dir, naming hosts (host names or IP addresses) besides localhost and the
+// machine's host name. The second return value reports whether the
+// certificate is self-signed.
+func Load(certFile, keyFile, dir string, hosts ...string) (*tls.Config, bool, error) {
 	selfSigned := false
 	if certFile == "" && keyFile == "" {
 		certFile = filepath.Join(dir, "selfsigned.crt")
 		keyFile = filepath.Join(dir, "selfsigned.key")
 		selfSigned = true
 		if _, err := os.Stat(certFile); errors.Is(err, fs.ErrNotExist) {
-			if err := writeSelfSigned(certFile, keyFile); err != nil {
+			if err := writeSelfSigned(certFile, keyFile, hosts); err != nil {
 				return nil, false, err
 			}
 		}
@@ -47,7 +50,7 @@ func Load(certFile, keyFile, dir string) (*tls.Config, bool, error) {
 	}, selfSigned, nil
 }
 
-func writeSelfSigned(certFile, keyFile string) error {
+func writeSelfSigned(certFile, keyFile string, hosts []string) error {
 	if err := os.MkdirAll(filepath.Dir(certFile), 0o700); err != nil {
 		return err
 	}
@@ -60,8 +63,17 @@ func writeSelfSigned(certFile, keyFile string) error {
 		return err
 	}
 	dnsNames := []string{"localhost"}
+	ips := []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback}
 	if h, err := os.Hostname(); err == nil && h != "" && h != "localhost" {
 		dnsNames = append(dnsNames, h)
+	}
+	for _, h := range hosts {
+		switch ip := net.ParseIP(h); {
+		case ip != nil:
+			ips = append(ips, ip)
+		case h != "" && !slices.Contains(dnsNames, h):
+			dnsNames = append(dnsNames, h)
+		}
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber:          serial,
@@ -72,7 +84,7 @@ func writeSelfSigned(certFile, keyFile string) error {
 		ExtKeyUsage:           []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
 		BasicConstraintsValid: true,
 		DNSNames:              dnsNames,
-		IPAddresses:           []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
+		IPAddresses:           ips,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {

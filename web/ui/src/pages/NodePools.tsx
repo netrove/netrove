@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router";
 import { api, call, type S } from "../api/client";
 import { useAccessProfiles, useAction, useCollectors, useDevices } from "../lib/queries";
 import { isAdmin, useSession } from "../lib/session";
-import { ago, stamp } from "../lib/format";
+import { ago, isLocalURL, stamp } from "../lib/format";
 import { DataTable, SimpleTable } from "../components/DataTable";
 import { ErrorBox, KV, Loading, Pill, Section } from "../components/ui";
 
@@ -109,8 +109,9 @@ function AddCollector({ pool }: { pool?: string }) {
   const [name, setName] = useState(pool ?? "");
   const [hours, setHours] = useState(1);
   const [tok, setTok] = useState<S["JoinToken"] | null>(null);
+  const [server, setServer] = useState("");
   if (!isAdmin(user)) return null;
-  const server = window.location.origin;
+  const local = isLocalURL(server);
   const cmd = tok
     ? `docker run -d --name netrove-collector --restart unless-stopped -v netrove-collector:/data netrove/netrove collector \\\n  --server ${server} \\\n  --join-token ${tok.token}${tok.caCertSha256 ? ` \\\n  --ca-cert-sha256 ${tok.caCertSha256}` : ""}`
     : "";
@@ -127,7 +128,11 @@ function AddCollector({ pool }: { pool?: string }) {
           void run(
             () => call(api.POST("/join-tokens", { body: { nodePool: name, expiresInSeconds: hours * 3600 } })),
             "Join token created",
-          ).then((t) => t && setTok(t));
+          ).then((t) => {
+            if (!t) return;
+            setTok(t);
+            setServer(t.serverUrl || window.location.origin);
+          });
         }}
       >
         <label>
@@ -149,6 +154,29 @@ function AddCollector({ pool }: { pool?: string }) {
           <p>
             The token works once and expires {stamp(tok.expiresAt)}. It is shown only now.
           </p>
+          <label>
+            Controller address, as the collector's host reaches it{" "}
+            <input
+              value={server}
+              onChange={(e) => setServer(e.target.value.trim())}
+              placeholder="https://netrove.example.com:8443"
+              style={{ width: "28em" }}
+            />
+          </label>
+          {local ? (
+            <p className="warn">
+              {new URL(server).host} only works on the controller's own host. Change it to an address the collector's host can reach. To have join commands use the right address, start the controller with
+              NETROVE_EXTERNAL_URL set to it.
+            </p>
+          ) : (
+            !tok.serverUrlConfigured &&
+            server === tok.serverUrl && (
+              <p className="mute">
+                This is the address your browser uses. If the collector's host reaches the controller differently, change it here, or set
+                NETROVE_EXTERNAL_URL on the controller.
+              </p>
+            )
+          )}
           <pre className="yaml">{cmd}</pre>
         </>
       )}

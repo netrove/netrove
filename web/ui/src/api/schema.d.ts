@@ -893,6 +893,15 @@ export interface components {
              *     self-signed certificate is safe to use.
              */
             caCertSha256?: string;
+            /**
+             * @description The URL collectors should use to reach this controller: the controller's external URL (NETROVE_EXTERNAL_URL) when set, otherwise the URL this request was sent to.
+             * @example https://netrove.example.com:8443
+             */
+            serverUrl: string;
+            /** @description True when serverUrl is the configured external URL rather than taken from this request. */
+            serverUrlConfigured: boolean;
+            /** @description Set when serverUrl is unlikely to work from another host, such as localhost. */
+            warning?: string;
         };
         Collector: {
             name: string;

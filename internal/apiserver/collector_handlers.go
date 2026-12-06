@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/netrove/netrove/internal/apigen"
@@ -75,7 +78,56 @@ func (s *Server) CreateJoinToken(ctx context.Context, r apigen.CreateJoinTokenRe
 	if s.CertSHA256 != nil {
 		out.CaCertSha256 = optString(s.CertSHA256())
 	}
+	out.ServerUrl, out.ServerUrlConfigured = s.collectorURL(ctx)
+	if w := unreachableHint(out.ServerUrl, out.ServerUrlConfigured); w != "" {
+		out.Warning = &w
+	}
 	return out, nil
+}
+
+// collectorURL returns the URL a collector should use to reach the
+// controller: the configured external URL, or the one this request used.
+func (s *Server) collectorURL(ctx context.Context) (string, bool) {
+	if s.ExternalURL != "" {
+		return s.ExternalURL, true
+	}
+	info := infoFrom(ctx)
+	scheme := "http"
+	if info.secure {
+		scheme = "https"
+	}
+	return scheme + "://" + info.host, false
+}
+
+// unreachableHint explains why a collector on another host probably cannot
+// use u, or returns "".
+func unreachableHint(u string, configured bool) string {
+	parsed, err := url.Parse(u)
+	if err != nil || parsed.Hostname() == "" {
+		return "the controller's address is unknown; set NETROVE_EXTERNAL_URL on the controller"
+	}
+	if configured || !isLocalHost(parsed.Hostname()) {
+		return ""
+	}
+	return parsed.Host + " only works on this host. Use an address other hosts can reach, " +
+		"and set NETROVE_EXTERNAL_URL on the controller so join commands use it"
+}
+
+func isLocalHost(h string) bool {
+	if strings.EqualFold(h, "localhost") || strings.HasSuffix(strings.ToLower(h), ".localhost") {
+		return true
+	}
+	ip := net.ParseIP(h)
+	return ip != nil && (ip.IsLoopback() || ip.IsUnspecified())
+}
+
+// requestHost returns the host and port the client used.
+func requestHost(r *http.Request) string {
+	if h := r.Header.Get("X-Forwarded-Host"); h != "" {
+		h, _, _ = strings.Cut(h, ",")
+		return strings.TrimSpace(h)
+	}
+	return r.Host
 }
 
 // ListCollectors implements GET /collectors.

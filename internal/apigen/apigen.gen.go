@@ -627,8 +627,19 @@ type JoinToken struct {
 	ExpiresAt    time.Time `json:"expiresAt"`
 	NodePool     string    `json:"nodePool"`
 
+	// ServerUrl The URL collectors should use to reach this controller: the controller's external URL (NETROVE_EXTERNAL_URL) when set, otherwise the URL this request was sent to.
+	//
+	// Example: https://netrove.example.com:8443
+	ServerUrl string `json:"serverUrl"`
+
+	// ServerUrlConfigured True when serverUrl is the configured external URL rather than taken from this request.
+	ServerUrlConfigured bool `json:"serverUrlConfigured"`
+
 	// Token Shown only once.
 	Token string `json:"token"`
+
+	// Warning Set when serverUrl is unlikely to work from another host, such as localhost.
+	Warning *string `json:"warning,omitempty"`
 }
 
 // JoinTokenRequest defines model for JoinTokenRequest.

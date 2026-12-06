@@ -1335,7 +1335,6 @@ components:
           default: 3600
     JoinToken:
       type: object
-      required: [token, nodePool, expiresAt]
       properties:
         token:
           type: string
@@ -1350,6 +1349,19 @@ components:
           description: |
             SHA-256 of the controller's TLS certificate. Collectors pin it, so a
             self-signed certificate is safe to use.
+        serverUrl:
+          type: string
+          description: >-
+            The URL collectors should use to reach this controller: the controller's external URL
+            (NETROVE_EXTERNAL_URL) when set, otherwise the URL this request was sent to.
+          example: https://netrove.example.com:8443
+        serverUrlConfigured:
+          type: boolean
+          description: True when serverUrl is the configured external URL rather than taken from this request.
+        warning:
+          type: string
+          description: Set when serverUrl is unlikely to work from another host, such as localhost.
+      required: [token, nodePool, expiresAt, serverUrl, serverUrlConfigured]
     Collector:
       type: object
       required: [name, nodePool, online, createdAt, lastSeenAt]

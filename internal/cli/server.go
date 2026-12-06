@@ -35,6 +35,7 @@ func controllerCmd() *Command {
 			fs.StringVar(&cfg.TLSKey, "tls-key", "", "PEM private key (env NETROVE_TLS_KEY)")
 			fs.StringVar(&cfg.DatabaseURL, "database-url", "", "sqlite:///path, postgres://... or mysql://... (env NETROVE_DATABASE_URL, default SQLite in the data dir)")
 			fs.BoolVar(&cfg.InsecureHTTP, "insecure-http", false, "serve plain HTTP, only behind a TLS-terminating proxy (env NETROVE_INSECURE_HTTP)")
+			fs.StringVar(&cfg.ExternalURL, "external-url", "", "URL other hosts use to reach this controller, e.g. https://netrove.example.com:8443; join commands for remote collectors use it (env NETROVE_EXTERNAL_URL)")
 			fs.BoolVar(&cfg.DisableTelnet, "disable-telnet", false, "refuse Telnet logins, even where an access profile allows them (env NETROVE_DISABLE_TELNET)")
 			fs.StringVar(&collectorConc, "collector-concurrency", "", "devices the built-in collector backs up at once; 0 disables it (env NETROVE_COLLECTOR_CONCURRENCY, default 32)")
 			fs.StringVar(&logFormat, "log-format", "", "json or text (env NETROVE_LOG_FORMAT, default json)")
@@ -55,6 +56,12 @@ func controllerCmd() *Command {
 			cfg.MasterKey = env.Getenv("NETROVE_MASTER_KEY")
 			fill(&cfg.TLSCert, "NETROVE_TLS_CERT", "")
 			fill(&cfg.TLSKey, "NETROVE_TLS_KEY", "")
+			fill(&cfg.ExternalURL, "NETROVE_EXTERNAL_URL", "")
+			ext, err := controller.NormalizeExternalURL(cfg.ExternalURL)
+			if err != nil {
+				return usageErrorf("%v", err)
+			}
+			cfg.ExternalURL = ext
 			fill(&logFormat, "NETROVE_LOG_FORMAT", "json")
 			fill(&logLevel, "NETROVE_LOG_LEVEL", "info")
 			cfg.InsecureHTTP = cfg.InsecureHTTP || envBool(env, "NETROVE_INSECURE_HTTP")

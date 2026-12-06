@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -51,6 +52,30 @@ type Config struct {
 	CollectorConcurrency int
 	// DisableTelnet refuses Telnet logins everywhere.
 	DisableTelnet bool
+	// ExternalURL is how other hosts reach the controller, e.g.
+	// https://netrove.example.com:8443. Join commands for collectors use it.
+	ExternalURL string
+}
+
+func (c *Controller) externalHosts() []string {
+	if u, err := url.Parse(c.cfg.ExternalURL); err == nil && u.Hostname() != "" {
+		return []string{u.Hostname()}
+	}
+	return nil
+}
+
+// NormalizeExternalURL checks an external URL and returns it without a
+// trailing slash.
+func NormalizeExternalURL(raw string) (string, error) {
+	if raw == "" {
+		return "", nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.Hostname() == "" ||
+		u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", fmt.Errorf("external URL %q: use an http or https URL such as https://netrove.example.com:8443", raw)
+	}
+	return strings.TrimRight(u.String(), "/"), nil
 }
 
 // DefaultDatabaseURL is the SQLite database inside the data directory.
@@ -113,7 +138,8 @@ func (c *Controller) Handler() http.Handler {
 	mux.Handle("/api/v1/", apiserver.New(apiserver.Deps{
 		Log: c.log, Auth: c.auth, Inventory: c.inventory,
 		Scheduler: c.scheduler, Versions: c.versions, Outputs: c.outputs, Nodes: c.nodes,
-		CertSHA256: func() string { v, _ := c.certSHA256.Load().(string); return v },
+		CertSHA256:  func() string { v, _ := c.certSHA256.Load().(string); return v },
+		ExternalURL: c.cfg.ExternalURL,
 	}).Handler())
 	mux.Handle("/", web.Handler())
 	for _, register := range c.ext.Routes {
@@ -302,7 +328,7 @@ func (c *Controller) Run(ctx context.Context) error {
 	}
 	scheme := "http"
 	if !c.cfg.InsecureHTTP {
-		tlsCfg, selfSigned, err := tlsutil.Load(c.cfg.TLSCert, c.cfg.TLSKey, filepath.Join(c.cfg.DataDir, "tls"))
+		tlsCfg, selfSigned, err := tlsutil.Load(c.cfg.TLSCert, c.cfg.TLSKey, filepath.Join(c.cfg.DataDir, "tls"), c.externalHosts()...)
 		if err != nil {
 			_ = ln.Close()
 			return err

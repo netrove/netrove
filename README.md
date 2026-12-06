@@ -150,6 +150,50 @@ Built-in templates: `cisco-ios`, `cisco-nxos`, `cisco-iosxr`, `cisco-asa`,
 `netrove get templates` to list them and `netrove get template NAME -o yaml`
 for details.
 
+## Collectors on other hosts
+
+The controller backs up devices itself. To reach devices in another site or
+network, run a collector on a host there. Collectors only connect out to the
+controller over HTTPS, so the collector's host must reach the controller's
+address and port; the controller never connects to collectors.
+
+1. Start the controller with the address other hosts use to reach it, and
+   publish its port:
+
+   ```sh
+   docker run -d --name netrove -p 8443:8443 -v netrove-data:/data \
+     -e NETROVE_EXTERNAL_URL=https://netrove.example.com:8443 netrove/netrove
+   ```
+
+   Without it, join commands use the address your browser or CLI used, which
+   is wrong when that is `localhost`. The UI and CLI warn about that and let
+   you change the address (`--server-url`).
+
+2. Create a join token in **Node Pools → Add a collector**, or with
+   `netrove create join-token --pool branch-a`. It prints the command to run.
+
+3. On the collector's host, run that command:
+
+   ```sh
+   docker run -d --name netrove-collector --restart unless-stopped \
+     -v netrove-collector:/data netrove/netrove collector \
+     --server https://netrove.example.com:8443 \
+     --join-token nrvj_... --ca-cert-sha256 3f9a...
+   ```
+
+   `--ca-cert-sha256` pins the controller's certificate, so the self-signed
+   certificate is safe to use. The token works once; afterwards the collector
+   keeps its identity in its data volume.
+
+4. Point access profiles at the pool (`nodePool: branch-a`). Devices using
+   those profiles are then backed up by that pool's collectors.
+
+If the collector cannot reach the controller, it says what to check: a name
+it cannot resolve, a refused connection (port not published, firewall), a
+timeout, or an address such as `localhost` that points at itself. If a proxy
+terminates TLS in front of the controller, run the controller with
+`--insecure-http` behind it and give the proxy's URL as the external URL.
+
 ## Configuration
 
 Every flag can also be set as an environment variable.
@@ -161,6 +205,7 @@ Every flag can also be set as an environment variable.
 | `--tls-cert`, `--tls-key` | `NETROVE_TLS_CERT`, `NETROVE_TLS_KEY` | self-signed |
 | `--database-url` | `NETROVE_DATABASE_URL` | `sqlite:///data/netrove.db` |
 | `--insecure-http` | `NETROVE_INSECURE_HTTP` | `false` |
+| `--external-url` | `NETROVE_EXTERNAL_URL` | the URL the request used |
 | `--disable-telnet` | `NETROVE_DISABLE_TELNET` | `false` |
 | `--log-format` | `NETROVE_LOG_FORMAT` | `json` |
 | `--log-level` | `NETROVE_LOG_LEVEL` | `info` |

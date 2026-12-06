@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { diffLines, failureSummary, runRates } from "./rates";
-import { ago, duration, parseLabels, until } from "./format";
+import { ago, duration, isLocalURL, parseLabels, until } from "./format";
 import { deviceState } from "./status";
 import type { Device, Run } from "../api/client";
 
@@ -83,5 +83,16 @@ describe("deviceState", () => {
     expect(deviceState(dev({ ready: true, problems: [], breakerOpenUntil: "2026-12-06T11:00:00Z" }), now)).toBe("breaker");
     expect(deviceState(dev({ ready: true, problems: [], lastSuccessAt: "2026-12-06T09:00:00Z", nextRunAt: "2026-12-06T09:30:00Z" }), now)).toBe("overdue");
     expect(deviceState(dev({ ready: true, problems: [], lastSuccessAt: "2026-12-06T09:00:00Z", nextRunAt: "2026-12-06T10:30:00Z" }), now)).toBe("ok");
+  });
+});
+
+describe("isLocalURL", () => {
+  it("flags addresses only the controller's host can use", () => {
+    for (const u of ["https://localhost:8443", "https://127.0.0.1:8443", "http://[::1]:8080", "https://0.0.0.0:8443", "https://app.localhost"]) {
+      expect(isLocalURL(u), u).toBe(true);
+    }
+    for (const u of ["https://10.0.0.5:8443", "https://netrove.example.com", "not a url"]) {
+      expect(isLocalURL(u), u).toBe(false);
+    }
   });
 });

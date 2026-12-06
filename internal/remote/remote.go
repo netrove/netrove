@@ -8,16 +8,19 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
+	"crypto/x509"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/netrove/netrove/internal/buildinfo"
@@ -101,6 +104,59 @@ func (p *Problem) Error() string {
 	return fmt.Sprintf("%s (%d)", p.Title, p.Status)
 }
 
+// ConnError is a failure to reach the controller, with a hint about what
+// to check.
+type ConnError struct {
+	Server string
+	Hint   string
+	Err    error
+}
+
+func (e *ConnError) Error() string {
+	return fmt.Sprintf("cannot reach the controller at %s: %s (%v)", e.Server, e.Hint, e.Err)
+}
+
+func (e *ConnError) Unwrap() error { return e.Err }
+
+func explainConnError(server string, err error) error {
+	if errors.Is(err, context.Canceled) {
+		return err
+	}
+	host, local := server, false
+	if u, perr := url.Parse(server); perr == nil && u.Host != "" {
+		host = u.Host
+		ip := net.ParseIP(u.Hostname())
+		local = strings.EqualFold(u.Hostname(), "localhost") || ip != nil && ip.IsLoopback()
+	}
+	var dnsErr *net.DNSError
+	var unknownCA x509.UnknownAuthorityError
+	var hostnameErr x509.HostnameError
+	var netErr net.Error
+	var hint string
+	switch {
+	case errors.As(err, &dnsErr):
+		hint = "this host cannot resolve " + dnsErr.Name + "; use a name it can resolve, or the controller's IP address"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		hint = "nothing accepts connections at " + host + "; check that the controller is running, that its port is published " +
+			"(docker run -p 8443:8443) and that no firewall rejects it"
+	case errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETUNREACH):
+		hint = "no route to " + host + " from this host; check routing and firewalls"
+	case errors.As(err, &netErr) && netErr.Timeout():
+		hint = "no answer from " + host + "; check firewalls and routing between this host and the controller"
+	case errors.As(err, &unknownCA), errors.As(err, &hostnameErr):
+		hint = "the controller's certificate is not trusted here; pass --ca-cert-sha256 as printed with the join token"
+	case strings.Contains(err.Error(), "server gave HTTP response to HTTPS client"):
+		hint = "the controller serves plain HTTP; use an http:// URL or put it behind HTTPS"
+	default:
+		return err
+	}
+	if local {
+		hint += ". The URL points at this host itself; a collector on another host or in a container needs the " +
+			"controller's address as other hosts see it (set NETROVE_EXTERNAL_URL on the controller so join commands print it)"
+	}
+	return &ConnError{Server: server, Hint: hint, Err: err}
+}
+
 func do(ctx context.Context, c *http.Client, server, token, path string, body, out any) error {
 	b, err := json.Marshal(body)
 	if err != nil {
@@ -117,7 +173,7 @@ func do(ctx context.Context, c *http.Client, server, token, path string, body, o
 	}
 	resp, err := c.Do(req)
 	if err != nil {
-		return err
+		return explainConnError(server, err)
 	}
 	defer resp.Body.Close()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))

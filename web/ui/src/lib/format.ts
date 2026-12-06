@@ -80,3 +80,16 @@ export function parseLabels(s: string): Record<string, string> {
 export function shortId(id: string): string {
   return id.length > 12 ? id.slice(-8) : id;
 }
+
+// isLocalURL reports whether a URL names the local host, which a collector
+// on another host cannot use.
+export function isLocalURL(u: string): boolean {
+  let host: string;
+  try {
+    host = new URL(u).hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  host = host.replace(/^\[|\]$/g, "");
+  return host === "localhost" || host.endsWith(".localhost") || /^127\./.test(host) || host === "::1" || host === "0.0.0.0" || host === "::";
+}

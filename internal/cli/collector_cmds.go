@@ -11,16 +11,17 @@ import (
 
 func createJoinTokenCmd() *Command {
 	var cf clientFlags
-	var pool string
+	var pool, serverURL string
 	var expires time.Duration
 	return &Command{
 		Name:  "join-token",
 		Short: "Create a one-time token for a remote collector to join a node pool",
-		Usage: "[--pool NAME] [--expires 1h]",
+		Usage: "[--pool NAME] [--expires 1h] [--server-url URL]",
 		Flags: func(fs *flag.FlagSet) {
 			cf.register(fs)
 			fs.StringVar(&pool, "pool", "default", "node pool the collector will serve")
 			fs.DurationVar(&expires, "expires", time.Hour, "how long the token can be used, 1m to 168h")
+			fs.StringVar(&serverURL, "server-url", "", "controller URL for the collector to use (default the controller's external URL, or the URL this command used)")
 		},
 		Run: func(ctx context.Context, env *Env, args []string) error {
 			if len(args) > 0 {
@@ -37,11 +38,21 @@ func createJoinTokenCmd() *Command {
 			}
 			fmt.Fprintf(env.Stdout, "Join token for node pool %s, valid until %s (shown only once):\n\n  %s\n\n",
 				cell(jt["nodePool"]), shortTime(jt["expiresAt"]), cell(jt["token"]))
-			cmd := fmt.Sprintf("netrove collector --server %s --join-token %s", r.server, cell(jt["token"]))
+			server := serverURL
+			if server == "" {
+				server = cell(jt["serverUrl"])
+				if w, ok := jt["warning"].(string); ok && w != "" {
+					fmt.Fprintf(env.Stderr, "Warning: %s, or pass --server-url.\n\n", w)
+				}
+			}
+			if server == "" || server == "-" {
+				server = r.server
+			}
+			cmd := fmt.Sprintf("netrove collector --server %s --join-token %s", server, cell(jt["token"]))
 			if pin, ok := jt["caCertSha256"]; ok {
 				cmd += " --ca-cert-sha256 " + cell(pin)
 			}
-			fmt.Fprintf(env.Stdout, "Start the collector with:\n\n  %s\n\nor in a container:\n\n  docker run -d --name netrove-collector -v netrove-collector:/data netrove/netrove %s\n",
+			fmt.Fprintf(env.Stdout, "Start the collector with:\n\n  %s\n\nor in a container:\n\n  docker run -d --name netrove-collector --restart unless-stopped -v netrove-collector:/data netrove/netrove %s\n",
 				cmd, cmd[len("netrove "):])
 			return nil
 		},

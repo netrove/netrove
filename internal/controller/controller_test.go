@@ -152,3 +152,21 @@ func TestRunMigratesServesAndShutsDown(t *testing.T) {
 		t.Fatalf("default SQLite database not created: %v", err)
 	}
 }
+
+func TestNormalizeExternalURL(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                  "",
+		"https://netrove.example.com:8443/": "https://netrove.example.com:8443",
+		"http://10.0.0.5:8080":              "http://10.0.0.5:8080",
+		"https://example.com/netrove":       "https://example.com/netrove",
+	} {
+		if got, err := NormalizeExternalURL(in); err != nil || got != want {
+			t.Errorf("%q: %q %v", in, got, err)
+		}
+	}
+	for _, bad := range []string{"netrove.example.com:8443", "ftp://x", "https://", "https://u:p@x", "https://x/?a=1"} {
+		if _, err := NormalizeExternalURL(bad); err == nil {
+			t.Errorf("%q accepted", bad)
+		}
+	}
+}
