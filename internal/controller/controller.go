@@ -1,0 +1,185 @@
+// Package controller runs the Netrove control plane: the REST API, the
+// embedded web UI, health and metrics endpoints, and (in later releases) the
+// scheduler and the collector channel.
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"path/filepath"
+	"sync/atomic"
+	"time"
+
+	"github.com/netrove/netrove/internal/apiserver"
+	"github.com/netrove/netrove/internal/buildinfo"
+	"github.com/netrove/netrove/internal/tlsutil"
+	"github.com/netrove/netrove/pkg/ext"
+	"github.com/netrove/netrove/web"
+)
+
+// Config holds the control plane settings.
+type Config struct {
+	Listen       string // address to listen on, e.g. ":8443"
+	DataDir      string // persistent state directory
+	TLSCert      string // optional PEM certificate path
+	TLSKey       string // optional PEM key path
+	InsecureHTTP bool   // serve plain HTTP, for use behind a TLS-terminating proxy
+}
+
+// Controller is a configured control plane.
+type Controller struct {
+	cfg     Config
+	log     *slog.Logger
+	ext     *ext.Registry
+	ready   atomic.Bool
+	started time.Time
+}
+
+// New returns a control plane. Call Run to serve.
+func New(cfg Config, log *slog.Logger, reg *ext.Registry) *Controller {
+	if reg == nil {
+		reg = ext.Default()
+	}
+	return &Controller{cfg: cfg, log: log, ext: reg, started: time.Now()}
+}
+
+// Handler returns the control plane's root HTTP handler.
+func (c *Controller) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		if !c.ready.Load() {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte("starting\n"))
+			return
+		}
+		_, _ = w.Write([]byte("ok\n"))
+	})
+	mux.HandleFunc("GET /metrics", c.serveMetrics)
+	mux.Handle("/api/v1/", apiserver.New(c.log).Handler())
+	mux.Handle("/", http.FileServerFS(web.FS()))
+	for _, register := range c.ext.Routes {
+		register(mux)
+	}
+
+	var h http.Handler = mux
+	for i := len(c.ext.HTTPMiddleware) - 1; i >= 0; i-- {
+		h = c.ext.HTTPMiddleware[i](h)
+	}
+	return accessLog(c.log, h)
+}
+
+// serveMetrics writes Prometheus text exposition. The metric set grows with
+// the scheduler and collector work; for now it reports build and uptime.
+func (c *Controller) serveMetrics(w http.ResponseWriter, _ *http.Request) {
+	bi := buildinfo.Get()
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	fmt.Fprintf(w, "# HELP netrove_build_info Build information of the running binary.\n")
+	fmt.Fprintf(w, "# TYPE netrove_build_info gauge\n")
+	fmt.Fprintf(w, "netrove_build_info{version=%q,commit=%q,goversion=%q,edition=%q,role=\"controller\"} 1\n",
+		bi.Version, bi.Commit, bi.GoVersion, c.ext.Edition)
+	fmt.Fprintf(w, "# HELP netrove_start_time_seconds Unix time the process started.\n")
+	fmt.Fprintf(w, "# TYPE netrove_start_time_seconds gauge\n")
+	fmt.Fprintf(w, "netrove_start_time_seconds %d\n", c.started.Unix())
+}
+
+// Run serves until ctx is cancelled, then shuts down gracefully.
+func (c *Controller) Run(ctx context.Context) error {
+	srv := &http.Server{
+		Handler:           c.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		ErrorLog:          slog.NewLogLogger(c.log.Handler(), slog.LevelWarn),
+	}
+	ln, err := net.Listen("tcp", c.cfg.Listen)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", c.cfg.Listen, err)
+	}
+	scheme := "http"
+	if !c.cfg.InsecureHTTP {
+		tlsCfg, selfSigned, err := tlsutil.Load(c.cfg.TLSCert, c.cfg.TLSKey, filepath.Join(c.cfg.DataDir, "tls"))
+		if err != nil {
+			_ = ln.Close()
+			return err
+		}
+		if selfSigned {
+			c.log.Warn("using a self-signed TLS certificate; set --tls-cert and --tls-key for production")
+		}
+		srv.TLSConfig = tlsCfg
+		scheme = "https"
+	}
+
+	bi := buildinfo.Get()
+	c.log.Info("netrove controller started",
+		"version", bi.Version, "commit", bi.Commit, "edition", c.ext.Edition,
+		"url", fmt.Sprintf("%s://%s", scheme, displayAddr(ln.Addr())), "data_dir", c.cfg.DataDir)
+
+	errc := make(chan error, 1)
+	go func() {
+		if srv.TLSConfig != nil {
+			errc <- srv.ServeTLS(ln, "", "")
+		} else {
+			errc <- srv.Serve(ln)
+		}
+	}()
+	c.ready.Store(true)
+
+	select {
+	case err := <-errc:
+		return err
+	case <-ctx.Done():
+	}
+	c.ready.Store(false)
+	c.log.Info("shutting down")
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return err
+	}
+	if err := <-errc; err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+func displayAddr(a net.Addr) string {
+	tcp, ok := a.(*net.TCPAddr)
+	if !ok || !tcp.IP.IsUnspecified() {
+		return a.String()
+	}
+	return net.JoinHostPort("localhost", fmt.Sprint(tcp.Port))
+}
+
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (r *statusRecorder) WriteHeader(code int) {
+	r.status = code
+	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
+
+func accessLog(log *slog.Logger, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(rec, r)
+		switch r.URL.Path {
+		case "/healthz", "/readyz", "/metrics":
+			return // probes would drown out everything else
+		}
+		log.Debug("http request", "method", r.Method, "path", r.URL.Path,
+			"status", rec.status, "duration_ms", time.Since(start).Milliseconds())
+	})
+}

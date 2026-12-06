@@ -1,0 +1,16 @@
+# Single-host Netrove: control plane with its built-in collector and SQLite.
+#   docker compose -f deploy/docker-compose.yml up -d
+# Then open https://localhost:8443 (self-signed certificate on first start).
+services:
+  netrove:
+    image: netrove/netrove:latest
+    restart: unless-stopped
+    ports:
+      - "8443:8443"
+    volumes:
+      - netrove-data:/data
+    environment:
+      NETROVE_LOG_LEVEL: info
+
+volumes:
+  netrove-data:

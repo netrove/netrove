@@ -1,0 +1,74 @@
+openapi: 3.0.3
+info:
+  title: Netrove API
+  version: 0.1.0-dev
+  description: |
+    Netrove control plane API. The web UI and the `netrove` CLI are both
+    clients of this API; anything they can do, a script can do too.
+
+    Errors use RFC 9457 Problem Details (`application/problem+json`).
+  license:
+    name: Apache-2.0
+    url: https://www.apache.org/licenses/LICENSE-2.0
+servers:
+  - url: /api/v1
+tags:
+  - name: system
+    description: Information about the running control plane.
+paths:
+  /version:
+    get:
+      operationId: getVersion
+      tags: [system]
+      summary: Report the control plane version.
+      responses:
+        "200":
+          description: Version information.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VersionInfo"
+        default:
+          $ref: "#/components/responses/Problem"
+components:
+  responses:
+    Problem:
+      description: An error, described as RFC 9457 Problem Details.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    VersionInfo:
+      type: object
+      required: [version, commit, buildDate, goVersion]
+      properties:
+        version:
+          type: string
+          example: 0.1.0
+        commit:
+          type: string
+          example: 6021b72
+        buildDate:
+          type: string
+          example: "2026-12-06T00:00:00Z"
+        goVersion:
+          type: string
+          example: go1.26.0
+    Problem:
+      type: object
+      description: RFC 9457 Problem Details.
+      required: [title, status]
+      properties:
+        type:
+          type: string
+          description: URI reference identifying the problem type.
+          default: about:blank
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string

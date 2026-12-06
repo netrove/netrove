@@ -1,0 +1,9 @@
+# oapi-codegen config for the server-side types and routing interface.
+package: apigen
+output: ../internal/apigen/apigen.gen.go
+generate:
+  models: true
+  std-http-server: true
+  strict-server: true
+output-options:
+  skip-prune: false

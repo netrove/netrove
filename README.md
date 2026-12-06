@@ -1,1 +1,68 @@
-# netrove
+# Netrove
+
+Netrove backs up network device configurations, tracks every change, and
+makes the history easy to search, compare and act on. It is built as an
+open alternative to Oxidized for teams that manage hundreds to thousands of
+devices.
+
+> **Status: early development.** Netrove is not ready for production use.
+> The first usable release is v0.2.
+
+## Goals
+
+- **Transparent, controllable scheduling.** Every device has a known next
+  backup time; you can see the queue, pause it, and change schedules through
+  the API without restarting anything.
+- **Built for failure.** Retries that know which errors are worth retrying,
+  circuit breakers per device and per site, concurrency limits, and task
+  leases so work is never lost or duplicated.
+- **Observable.** Each run is traceable step by step, failures fall into a
+  fixed set of classes with a suggested fix, and Prometheus metrics are built
+  in.
+- **Distributed collection.** One control plane, any number of collector
+  nodes near your devices. Collectors only make outbound HTTPS connections.
+- **Declarative device templates.** Supporting a new platform is a YAML file
+  plus recorded test sessions, no Go required.
+- **Many outputs.** Git (compatible with the Oxidized repository layout),
+  FTP/SFTP, HTTP and S3-compatible storage.
+- **API first.** The web UI and the `netrove` CLI are both clients of the
+  same REST API, described in [`api/openapi.yaml`](api/openapi.yaml).
+
+## Quick start
+
+Netrove ships as a single container image.
+
+```sh
+docker run -d --name netrove -p 8443:8443 -v netrove-data:/data netrove/netrove
+```
+
+Open https://localhost:8443. On first start Netrove creates a self-signed
+certificate; pass `--tls-cert` and `--tls-key` (or `NETROVE_TLS_CERT` and
+`NETROVE_TLS_KEY`) to use your own.
+
+The same binary is the CLI:
+
+```sh
+docker exec netrove netrove version --server https://localhost:8443 --insecure-skip-tls-verify
+```
+
+## Configuration
+
+Every flag can also be set as an environment variable.
+
+| Flag | Environment | Default |
+| --- | --- | --- |
+| `--listen` | `NETROVE_LISTEN` | `:8443` |
+| `--data-dir` | `NETROVE_DATA_DIR` | `/data` |
+| `--tls-cert`, `--tls-key` | `NETROVE_TLS_CERT`, `NETROVE_TLS_KEY` | self-signed |
+| `--insecure-http` | `NETROVE_INSECURE_HTTP` | `false` |
+| `--log-format` | `NETROVE_LOG_FORMAT` | `json` |
+| `--log-level` | `NETROVE_LOG_LEVEL` | `info` |
+
+Health and metrics endpoints: `/healthz`, `/readyz`, `/metrics`.
+
+## License
+
+The Netrove core is licensed under the [Apache License 2.0](LICENSE).
+Netrove Enterprise is a separate, commercially licensed product built on top
+of this core.
