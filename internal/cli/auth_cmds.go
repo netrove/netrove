@@ -204,11 +204,14 @@ func exactArgs(args []string, n int, what string) error {
 
 func printUsers(env *Env, out *outputFlag, v any, users []client.User) error {
 	return out.print(env.Stdout, v, func(tw *tabwriter.Writer) {
-		fmt.Fprintln(tw, "USERNAME\tROLE\tSCOPES\tDISABLED\tCREATED\tLAST LOGIN")
+		fmt.Fprintln(tw, "USERNAME\tROLE\tDEVICES\tDISABLED\tCREATED\tLAST LOGIN")
 		for _, u := range users {
-			scopes := "<all devices>"
-			if u.Role != client.Admin && u.Scopes != nil && len(*u.Scopes) > 0 {
-				scopes = strings.Join(*u.Scopes, ",")
+			scopes := "<none>"
+			switch {
+			case u.Role == client.Admin || (u.AllDevices != nil && *u.AllDevices):
+				scopes = "<all>"
+			case u.Scopes != nil && len(*u.Scopes) > 0:
+				scopes = "scopes " + strings.Join(*u.Scopes, ",")
 			}
 			fmt.Fprintf(tw, "%s\t%s\t%s\t%v\t%s\t%s\n", u.Username, u.Role, scopes, u.Disabled, fmtTime(&u.CreatedAt), fmtTime(u.LastLoginAt))
 		}
@@ -265,11 +268,13 @@ func getTokensCmd() *Command {
 
 func createUserCmd() *Command {
 	var role, scopes string
-	var fromStdin bool
-	return resourceCmd("user", "Create a local user", "NAME --role viewer|operator|admin [--scopes S1,S2] [--password-stdin]",
+	var fromStdin, allDevices bool
+	return resourceCmd("user", "Create a local user; viewers and operators see no devices until given --scopes or --all-devices",
+		"NAME --role viewer|operator|admin [--scopes S1,S2 | --all-devices] [--password-stdin]",
 		func(fs *flag.FlagSet) {
 			fs.StringVar(&role, "role", "viewer", "viewer, operator or admin")
-			fs.StringVar(&scopes, "scopes", "", "limit the user to the devices of these scopes, comma-separated (default every device)")
+			fs.StringVar(&scopes, "scopes", "", "let the user see the devices of these scopes, comma-separated")
+			fs.BoolVar(&allDevices, "all-devices", false, "let the user see every device")
 			fs.BoolVar(&fromStdin, "password-stdin", false, "read the password from stdin")
 		},
 		func(ctx context.Context, env *Env, c *client.ClientWithResponses, out *outputFlag, args []string) error {
@@ -280,10 +285,16 @@ func createUserCmd() *Command {
 			if err != nil {
 				return err
 			}
+			if allDevices && scopes != "" {
+				return usageErrorf("use --scopes or --all-devices, not both")
+			}
 			body := client.UserCreate{Username: args[0], Password: pw, Role: client.Role(role)}
 			if scopes != "" {
 				list := splitList(scopes)
 				body.Scopes = &list
+			}
+			if allDevices {
+				body.AllDevices = &allDevices
 			}
 			resp, err := c.CreateUserWithResponse(ctx, body)
 			if err != nil {
@@ -395,13 +406,14 @@ func setCmd() *Command {
 
 func setUserCmd() *Command {
 	var role, scopes, disabled string
-	var allDevices bool
-	return resourceCmd("user", "Change a user's role, scopes or disabled state (admin)",
-		"NAME [--role ROLE] [--scopes S1,S2 | --all-devices] [--disabled true|false]",
+	var allDevices, noDevices bool
+	return resourceCmd("user", "Change a user's role, devices or disabled state (admin)",
+		"NAME [--role ROLE] [--scopes S1,S2 | --all-devices | --no-devices] [--disabled true|false]",
 		func(fs *flag.FlagSet) {
 			fs.StringVar(&role, "role", "", "viewer, operator or admin")
-			fs.StringVar(&scopes, "scopes", "", "limit the user to the devices of these scopes, comma-separated; replaces the current scopes")
-			fs.BoolVar(&allDevices, "all-devices", false, "remove the user's scopes so they see every device")
+			fs.StringVar(&scopes, "scopes", "", "let the user see only the devices of these scopes, comma-separated; replaces the current access")
+			fs.BoolVar(&allDevices, "all-devices", false, "let the user see every device")
+			fs.BoolVar(&noDevices, "no-devices", false, "take away every device from the user")
 			fs.StringVar(&disabled, "disabled", "", "true to block logins, false to allow them")
 		},
 		func(ctx context.Context, env *Env, c *client.ClientWithResponses, out *outputFlag, args []string) error {
@@ -413,10 +425,18 @@ func setUserCmd() *Command {
 				r := client.Role(role)
 				body.Role = &r
 			}
+			n := 0
+			for _, set := range []bool{allDevices, noDevices, scopes != ""} {
+				if set {
+					n++
+				}
+			}
 			switch {
-			case allDevices && scopes != "":
-				return usageErrorf("use --scopes or --all-devices, not both")
+			case n > 1:
+				return usageErrorf("use only one of --scopes, --all-devices and --no-devices")
 			case allDevices:
+				body.AllDevices = &allDevices
+			case noDevices:
 				body.Scopes = &[]string{}
 			case scopes != "":
 				list := splitList(scopes)
@@ -431,7 +451,7 @@ func setUserCmd() *Command {
 				return usageErrorf("--disabled takes true or false, got %q", disabled)
 			}
 			if body == (client.UserUpdate{}) {
-				return usageErrorf("nothing to change; give --role, --scopes, --all-devices or --disabled")
+				return usageErrorf("nothing to change; give --role, --scopes, --all-devices, --no-devices or --disabled")
 			}
 			resp, err := c.UpdateUserWithResponse(ctx, args[0], body)
 			if err != nil {

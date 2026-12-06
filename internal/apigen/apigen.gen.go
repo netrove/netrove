@@ -980,6 +980,8 @@ type UsageStatus struct {
 
 // User defines model for User.
 type User struct {
+	// AllDevices The user sees every device. Admins always do.
+	AllDevices  *bool      `json:"allDevices,omitempty"`
 	CreatedAt   time.Time  `json:"createdAt"`
 	Disabled    bool       `json:"disabled"`
 	LastLoginAt *time.Time `json:"lastLoginAt,omitempty"`
@@ -989,21 +991,23 @@ type User struct {
 	// credentials, settings and users.
 	Role Role `json:"role"`
 
-	// Scopes Scopes limiting which devices the user sees; empty means every device. Admins always see every device.
+	// Scopes Scopes whose devices the user sees. A non-admin user without allDevices and without scopes sees no devices.
 	Scopes   *[]string `json:"scopes,omitempty"`
 	Username string    `json:"username"`
 }
 
 // UserCreate defines model for UserCreate.
 type UserCreate struct {
-	Password string `json:"password"`
+	// AllDevices Let the user see every device. Without it or scopes, a viewer or operator sees no devices.
+	AllDevices *bool  `json:"allDevices,omitempty"`
+	Password   string `json:"password"`
 
 	// Role Built-in role. viewer reads configurations and status; operator can
 	// also run backups and manage devices; admin can also manage
 	// credentials, settings and users.
 	Role Role `json:"role"`
 
-	// Scopes Scopes limiting which devices the user sees; leave empty for every device. Not allowed for admins.
+	// Scopes Scopes whose devices the user sees. Not with allDevices, and not for admins.
 	Scopes   *[]string `json:"scopes,omitempty"`
 	Username string    `json:"username"`
 }
@@ -1015,6 +1019,9 @@ type UserList struct {
 
 // UserUpdate defines model for UserUpdate.
 type UserUpdate struct {
+	// AllDevices true lets the user see every device and removes their scopes; false limits them to their scopes.
+	AllDevices *bool `json:"allDevices,omitempty"`
+
 	// CurrentPassword Required when changing your own password.
 	CurrentPassword *string `json:"currentPassword,omitempty"`
 	Disabled        *bool   `json:"disabled,omitempty"`
@@ -1025,7 +1032,7 @@ type UserUpdate struct {
 	// credentials, settings and users.
 	Role *Role `json:"role,omitempty"`
 
-	// Scopes Replaces the user's scopes; an empty list removes them. Not allowed for admins.
+	// Scopes Replaces the user's scopes and clears allDevices; an empty list leaves the user with no devices. Not for admins.
 	Scopes *[]string `json:"scopes,omitempty"`
 }
 

@@ -35,8 +35,8 @@ func (e *env) complete(config string) {
 func TestBackupAndVersionAPI(t *testing.T) {
 	e := newEnv(t)
 	admin := e.setup()
-	e.do("POST", "/users", admin, map[string]string{"username": "op", "password": pw, "role": "operator"})
-	e.do("POST", "/users", admin, map[string]string{"username": "vi", "password": pw, "role": "viewer"})
+	e.do("POST", "/users", admin, map[string]any{"username": "op", "password": pw, "role": "operator", "allDevices": true})
+	e.do("POST", "/users", admin, map[string]any{"username": "vi", "password": pw, "role": "viewer", "allDevices": true})
 	op := e.do("POST", "/login", "", map[string]string{"username": "op", "password": pw}).body["token"].(string)
 	vi := e.do("POST", "/login", "", map[string]string{"username": "vi", "password": pw}).body["token"].(string)
 

@@ -74,7 +74,12 @@ func TestScopes(t *testing.T) {
 	if r.status != 201 || len(r.body["scopes"].([]any)) != 1 {
 		t.Fatalf("create scoped user: %d %s", r.status, r.raw)
 	}
-	e.do("POST", "/users", admin, map[string]any{"username": "will", "password": pw, "role": "viewer"})
+	e.do("POST", "/users", admin, map[string]any{"username": "will", "password": pw, "role": "viewer", "allDevices": true})
+	e.do("POST", "/users", admin, map[string]any{"username": "nobody", "password": pw, "role": "operator"})
+	nobody := e.do("POST", "/login", "", map[string]string{"username": "nobody", "password": pw}).body["token"].(string)
+	if r := e.do("POST", "/users", admin, map[string]any{"username": "both", "password": pw, "role": "viewer", "allDevices": true, "scopes": []string{"east"}}); r.status != 422 {
+		t.Fatalf("allDevices with scopes: %d %s", r.status, r.raw)
+	}
 	eva := e.do("POST", "/login", "", map[string]string{"username": "eva", "password": pw}).body["token"].(string)
 	will := e.do("POST", "/login", "", map[string]string{"username": "will", "password": pw}).body["token"].(string)
 	if r := e.do("GET", "/scopes", eva, nil); r.status != 403 {
@@ -95,7 +100,17 @@ func TestScopes(t *testing.T) {
 		t.Fatalf("eva sees %s", got)
 	}
 	if got := strings.Join(names(e.do("GET", "/devices", will, nil)), ","); got != "east-sw01,east-sw02,west-sw01" {
-		t.Fatalf("unscoped viewer sees %s", got)
+		t.Fatalf("viewer with all devices sees %s", got)
+	}
+	// A user given neither scopes nor all devices sees nothing.
+	if got := names(e.do("GET", "/devices", nobody, nil)); len(got) != 0 {
+		t.Fatalf("user without access sees %v", got)
+	}
+	if r := e.do("GET", "/devices/east-sw01", nobody, nil); r.status != 404 {
+		t.Fatalf("user without access gets a device: %d", r.status)
+	}
+	if r := e.do("POST", "/devices", nobody, dev("x1", "dc-east", "", nil)); r.status != 422 || !strings.Contains(r.raw, "no scopes") {
+		t.Fatalf("user without access creates a device: %d %s", r.status, r.raw)
 	}
 	for _, p := range []string{"/devices/west-sw01", "/devices/west-sw01/versions", "/devices/west-sw01/diff", "/devices/west-sw01/versions/1"} {
 		if r := e.do("GET", p, eva, nil); r.status != 404 || !strings.Contains(r.raw, "does not exist") {
@@ -158,15 +173,23 @@ func TestScopes(t *testing.T) {
 		t.Fatalf("own run log: %d %s", r.status, r.raw)
 	}
 
-	// Removing the scopes lifts the restriction.
-	if r := e.do("PATCH", "/users/eva", eva, map[string]any{"scopes": []string{}}); r.status != 403 {
-		t.Fatalf("user clearing own scopes: %d %s", r.status, r.raw)
+	// Only admins change access; all devices replaces the scopes, and an
+	// empty scope list leaves nothing.
+	if r := e.do("PATCH", "/users/eva", eva, map[string]any{"allDevices": true}); r.status != 403 {
+		t.Fatalf("user widening own access: %d %s", r.status, r.raw)
 	}
-	if r := e.do("PATCH", "/users/eva", admin, map[string]any{"scopes": []string{}}); r.status != 200 || len(r.body["scopes"].([]any)) != 0 {
-		t.Fatalf("clear scopes: %d %s", r.status, r.raw)
+	r = e.do("PATCH", "/users/eva", admin, map[string]any{"allDevices": true})
+	if r.status != 200 || r.body["allDevices"] != true || len(r.body["scopes"].([]any)) != 0 {
+		t.Fatalf("all devices: %d %s", r.status, r.raw)
 	}
 	if got := names(e.do("GET", "/devices", eva, nil)); len(got) != 4 {
-		t.Fatalf("after clearing scopes: %v", got)
+		t.Fatalf("with all devices: %v", got)
+	}
+	if r := e.do("PATCH", "/users/eva", admin, map[string]any{"scopes": []string{}}); r.status != 200 || r.body["allDevices"] != false {
+		t.Fatalf("no devices: %d %s", r.status, r.raw)
+	}
+	if got := names(e.do("GET", "/devices", eva, nil)); len(got) != 0 {
+		t.Fatalf("with no devices: %v", got)
 	}
 	if r := e.do("DELETE", "/scopes/east", admin, nil); r.status != 204 {
 		t.Fatalf("delete unused scope: %d %s", r.status, r.raw)

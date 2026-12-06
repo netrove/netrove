@@ -2244,9 +2244,14 @@ components:
         lastLoginAt:
           type: string
           format: date-time
+        allDevices:
+          type: boolean
+          description: The user sees every device. Admins always do.
         scopes:
           type: array
-          description: Scopes limiting which devices the user sees; empty means every device. Admins always see every device.
+          description: >-
+            Scopes whose devices the user sees. A non-admin user without
+            allDevices and without scopes sees no devices.
           items:
             type: string
     UserList:
@@ -2268,9 +2273,12 @@ components:
           format: password
         role:
           $ref: "#/components/schemas/Role"
+        allDevices:
+          type: boolean
+          description: Let the user see every device. Without it or scopes, a viewer or operator sees no devices.
         scopes:
           type: array
-          description: Scopes limiting which devices the user sees; leave empty for every device. Not allowed for admins.
+          description: Scopes whose devices the user sees. Not with allDevices, and not for admins.
           items:
             type: string
     UserUpdate:
@@ -2287,9 +2295,12 @@ components:
           $ref: "#/components/schemas/Role"
         disabled:
           type: boolean
+        allDevices:
+          type: boolean
+          description: true lets the user see every device and removes their scopes; false limits them to their scopes.
         scopes:
           type: array
-          description: Replaces the user's scopes; an empty list removes them. Not allowed for admins.
+          description: Replaces the user's scopes and clears allDevices; an empty list leaves the user with no devices. Not for admins.
           items:
             type: string
     Token:

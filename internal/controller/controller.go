@@ -128,7 +128,7 @@ func (c *Controller) Handler() http.Handler {
 }
 
 // metricsPerDevice reports whether the scrape may see per-device series:
-// it must send an API token of an admin or of a user without scopes.
+// it must send an API token of an admin or of a user allowed every device.
 func (c *Controller) metricsPerDevice(ctx context.Context, r *http.Request) bool {
 	tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || c.auth == nil {
@@ -138,11 +138,7 @@ func (c *Controller) metricsPerDevice(ctx context.Context, r *http.Request) bool
 	if err != nil {
 		return false
 	}
-	if p.User.Role.Includes(auth.Admin) {
-		return true
-	}
-	scopes, err := c.auth.UserScopes(ctx, p.User.ID)
-	return err == nil && len(scopes) == 0
+	return p.User.SeesAllDevices()
 }
 
 // serveMetrics writes Prometheus text exposition. The metric set grows with

@@ -42,9 +42,10 @@ func (s *Service) AllUserScopes(ctx context.Context) (map[string][]string, error
 	return out, rows.Err()
 }
 
-// SetUserScopes replaces a user's scopes. The caller checks that the scopes
-// exist and that the user is not an admin.
-func (s *Service) SetUserScopes(ctx context.Context, username string, scopes []string) error {
+// SetDeviceAccess sets which devices a user sees: every device, or those
+// of scopes. The caller checks that the scopes exist and that the user is
+// not an admin.
+func (s *Service) SetDeviceAccess(ctx context.Context, username string, allDevices bool, scopes []string) error {
 	return s.db.InTx(ctx, func(tx *sql.Tx) error {
 		var id string
 		err := tx.QueryRowContext(ctx, s.db.Rebind("SELECT id FROM users WHERE username = ?"), strings.ToLower(username)).Scan(&id)
@@ -52,6 +53,9 @@ func (s *Service) SetUserScopes(ctx context.Context, username string, scopes []s
 			return ErrNotFound
 		}
 		if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, s.db.Rebind("UPDATE users SET all_devices = ? WHERE id = ?"), allDevices, id); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, s.db.Rebind("DELETE FROM user_scopes WHERE user_id = ?"), id); err != nil {

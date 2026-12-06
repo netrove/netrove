@@ -15,7 +15,9 @@ func toAPIUser(u auth.User, scopes []string) apigen.User {
 	if scopes == nil {
 		scopes = []string{}
 	}
+	all := u.SeesAllDevices()
 	return apigen.User{
+		AllDevices:  &all,
 		Username:    u.Username,
 		Role:        apigen.Role(u.Role),
 		Disabled:    u.Disabled,
@@ -215,17 +217,19 @@ func (s *Server) CreateUser(ctx context.Context, r apigen.CreateUserRequestObjec
 	if r.Body.Scopes != nil {
 		scopes = sortedCopy(*r.Body.Scopes)
 	}
-	if err := s.checkUserScopes(ctx, auth.Role(r.Body.Role), scopes); err != nil {
+	all := r.Body.AllDevices != nil && *r.Body.AllDevices
+	if err := s.checkDeviceAccess(ctx, auth.Role(r.Body.Role), all, scopes); err != nil {
 		return nil, err
 	}
 	u, err := s.Auth.CreateUser(ctx, r.Body.Username, r.Body.Password, auth.Role(r.Body.Role))
 	if err != nil {
 		return nil, err
 	}
-	if len(scopes) > 0 {
-		if err := s.Auth.SetUserScopes(ctx, u.Username, scopes); err != nil {
+	if all || len(scopes) > 0 {
+		if err := s.Auth.SetDeviceAccess(ctx, u.Username, all, scopes); err != nil {
 			return nil, err
 		}
+		u.AllDevices = all
 	}
 	out, err := s.apiUser(ctx, u)
 	if err != nil {
@@ -257,9 +261,13 @@ func (s *Server) UpdateUser(ctx context.Context, r apigen.UpdateUserRequestObjec
 		role := auth.Role(*r.Body.Role)
 		upd.Role = &role
 	}
-	// Check the scopes against the role the user will have.
-	if r.Body.Scopes != nil || upd.Role != nil {
-		if r.Body.Scopes != nil && !mustPrincipal(ctx).User.Role.Includes(auth.Admin) {
+	// Work out the device access the user will have, and check it against
+	// the role they will have.
+	accessChange := r.Body.Scopes != nil || r.Body.AllDevices != nil
+	var all bool
+	var scopes []string
+	if accessChange || upd.Role != nil {
+		if accessChange && !mustPrincipal(ctx).User.Role.Includes(auth.Admin) {
 			return nil, errScopesAdminOnly
 		}
 		target, err := s.Auth.GetUser(ctx, r.Username)
@@ -270,13 +278,22 @@ func (s *Server) UpdateUser(ctx context.Context, r apigen.UpdateUserRequestObjec
 		if upd.Role != nil {
 			role = *upd.Role
 		}
-		var scopes []string
-		if r.Body.Scopes != nil {
-			scopes = *r.Body.Scopes
-		} else if scopes, err = s.userScopes(ctx, target); err != nil {
+		all = target.AllDevices
+		if scopes, err = s.userScopes(ctx, target); err != nil {
 			return nil, err
 		}
-		if err := s.checkUserScopes(ctx, role, scopes); err != nil {
+		switch {
+		case r.Body.AllDevices != nil && *r.Body.AllDevices && r.Body.Scopes != nil && len(*r.Body.Scopes) > 0:
+			return nil, problem{status: http.StatusUnprocessableEntity, title: "Invalid request",
+				detail: "give allDevices or scopes, not both"}
+		case r.Body.Scopes != nil:
+			all, scopes = false, sortedCopy(*r.Body.Scopes)
+		case r.Body.AllDevices != nil && *r.Body.AllDevices:
+			all, scopes = true, nil
+		case r.Body.AllDevices != nil:
+			all = false
+		}
+		if err := s.checkDeviceAccess(ctx, role, all, scopes); err != nil {
 			return nil, err
 		}
 	}
@@ -284,10 +301,11 @@ func (s *Server) UpdateUser(ctx context.Context, r apigen.UpdateUserRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	if r.Body.Scopes != nil {
-		if err := s.Auth.SetUserScopes(ctx, u.Username, sortedCopy(*r.Body.Scopes)); err != nil {
+	if accessChange {
+		if err := s.Auth.SetDeviceAccess(ctx, u.Username, all, scopes); err != nil {
 			return nil, err
 		}
+		u.AllDevices = all
 	}
 	out, err := s.apiUser(ctx, u)
 	if err != nil {

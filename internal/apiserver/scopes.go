@@ -52,15 +52,13 @@ func (v *view) allowsOutput(d inventory.Object[inventory.DeviceSpec]) bool {
 // view loads the caller's scopes.
 func (s *Server) view(ctx context.Context) (*view, error) {
 	p, ok := PrincipalFrom(ctx)
-	if !ok || p.User.Role.Includes(auth.Admin) {
+	if !ok || p.User.SeesAllDevices() {
 		return &view{all: true}, nil
 	}
+	// Without scopes a user sees nothing: access must be granted.
 	names, err := s.Auth.UserScopes(ctx, p.User.ID)
 	if err != nil {
 		return nil, err
-	}
-	if len(names) == 0 {
-		return &view{all: true}, nil
 	}
 	v := &view{names: names}
 	for _, n := range names {
@@ -134,7 +132,11 @@ func checkDeviceWrite(v *view, d inventory.Object[inventory.DeviceSpec]) error {
 	}
 	ve := &validate.Errors{}
 	if !v.sees(d) {
-		ve.Add("spec.group", "the device would be outside your scopes (%s); use a device group and labels they include", strings.Join(v.names, ", "))
+		if len(v.names) == 0 {
+			ve.Add("spec.group", "you have no scopes, so you cannot add devices; ask an admin for a scope or for access to all devices")
+		} else {
+			ve.Add("spec.group", "the device would be outside your scopes (%s); use a device group and labels they include", strings.Join(v.names, ", "))
+		}
 	} else if !v.allowsOutput(d) {
 		ve.Add("spec.outputGroup", "your scopes do not allow output group %q for this device", d.Spec.OutputGroup)
 	}
@@ -287,11 +289,15 @@ func (s *Server) DeleteScope(ctx context.Context, r apigen.DeleteScopeRequestObj
 
 // --- User scopes ---
 
-// checkUserScopes validates scopes for a user with the given role.
-func (s *Server) checkUserScopes(ctx context.Context, role auth.Role, scopes []string) error {
+// checkDeviceAccess validates the device access of a user with the given
+// role.
+func (s *Server) checkDeviceAccess(ctx context.Context, role auth.Role, all bool, scopes []string) error {
 	ve := &validate.Errors{}
 	if len(scopes) > 0 && role.Includes(auth.Admin) {
 		ve.Add("scopes", "admins always see every device; give scopes to viewers and operators only")
+	}
+	if len(scopes) > 0 && all {
+		ve.Add("allDevices", "give allDevices or scopes, not both")
 	}
 	for i, n := range scopes {
 		if _, err := s.Inventory.GetScope(ctx, n); errors.Is(err, inventory.ErrNotFound) {
@@ -313,7 +319,7 @@ func sortedCopy(in []string) []string {
 	return out
 }
 
-var errScopesAdminOnly = problem{status: http.StatusForbidden, title: "Forbidden", detail: "only admins can change a user's scopes"}
+var errScopesAdminOnly = problem{status: http.StatusForbidden, title: "Forbidden", detail: "only admins can change which devices a user sees"}
 
 // isNotFound reports a 404 problem.
 func isNotFound(err error) bool {

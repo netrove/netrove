@@ -56,7 +56,13 @@ type User struct {
 	Disabled    bool
 	CreatedAt   time.Time
 	LastLoginAt *time.Time
+	// AllDevices lets a non-admin user see every device. Otherwise they
+	// see only the devices of their scopes, and none without scopes.
+	AllDevices bool
 }
+
+// SeesAllDevices reports whether the user is unrestricted.
+func (u User) SeesAllDevices() bool { return u.AllDevices || u.Role.Includes(Admin) }
 
 // Token describes an API token or session. The secret is never stored.
 type Token struct {
@@ -246,14 +252,14 @@ func (s *Service) CreateUser(ctx context.Context, username, password string, rol
 	return s.insertUser(ctx, s.db, username, password, role)
 }
 
-const userCols = "id, username, role, disabled, created_at, last_login_at"
+const userCols = "id, username, role, disabled, created_at, last_login_at, all_devices"
 
 func scanUser(row interface{ Scan(...any) error }) (User, error) {
 	var u User
 	var role string
 	var created int64
 	var lastLogin sql.NullInt64
-	if err := row.Scan(&u.ID, &u.Username, &role, &u.Disabled, &created, &lastLogin); err != nil {
+	if err := row.Scan(&u.ID, &u.Username, &role, &u.Disabled, &created, &lastLogin, &u.AllDevices); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return User{}, ErrNotFound
 		}
@@ -416,7 +422,7 @@ func (s *Service) Login(ctx context.Context, username, password string) (User, s
 	var role string
 	var created int64
 	var lastLogin sql.NullInt64
-	err := row.Scan(&hash, &u.ID, &u.Username, &role, &u.Disabled, &created, &lastLogin)
+	err := row.Scan(&hash, &u.ID, &u.Username, &role, &u.Disabled, &created, &lastLogin, &u.AllDevices)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, _ = CheckPassword(dummyHash, password)
 		return User{}, "", time.Time{}, ErrInvalidCredentials
@@ -470,14 +476,14 @@ func (s *Service) Authenticate(ctx context.Context, secret string) (Principal, e
 		return Principal{}, ErrUnauthenticated
 	}
 	row := s.db.QueryRowContext(ctx, s.db.Rebind(
-		"SELECT t.id, t.kind, t.expires_at, u.id, u.username, u.role, u.disabled, u.created_at, u.last_login_at "+
+		"SELECT t.id, t.kind, t.expires_at, u.id, u.username, u.role, u.disabled, u.created_at, u.last_login_at, u.all_devices "+
 			"FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash = ?"), hashToken(secret))
 	var p Principal
 	var exp sql.NullInt64
 	var role string
 	var created int64
 	var lastLogin sql.NullInt64
-	err := row.Scan(&p.TokenID, &p.Kind, &exp, &p.User.ID, &p.User.Username, &role, &p.User.Disabled, &created, &lastLogin)
+	err := row.Scan(&p.TokenID, &p.Kind, &exp, &p.User.ID, &p.User.Username, &role, &p.User.Disabled, &created, &lastLogin, &p.User.AllDevices)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Principal{}, ErrUnauthenticated
 	}

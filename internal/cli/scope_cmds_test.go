@@ -28,8 +28,14 @@ func TestScopeCommands(t *testing.T) {
 		t.Fatalf("delete scope in use: %d %s", code, errOut)
 	}
 	out = h.ok("", "set", "user", "eva", "--all-devices")
-	if !strings.Contains(out, "<all devices>") {
+	if !strings.Contains(out, "<all>") {
 		t.Fatalf("set user --all-devices: %s", out)
+	}
+	if out := h.ok("", "set", "user", "eva", "--no-devices"); !strings.Contains(out, "<none>") {
+		t.Fatalf("set user --no-devices: %s", out)
+	}
+	if out := h.ok("long enough password\n", "create", "user", "new", "--password-stdin"); !strings.Contains(out, "<none>") {
+		t.Fatalf("new user default: %s", out)
 	}
 	if code, _, errOut := h.run("", "set", "user", "eva"); code == 0 || !strings.Contains(errOut, "nothing to change") {
 		t.Fatalf("set user without flags: %d %s", code, errOut)
