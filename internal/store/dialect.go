@@ -104,6 +104,9 @@ func parseMySQL(raw string) (target, error) {
 	q := u.Query()
 	q.Set("parseTime", "true")
 	q.Set("loc", "UTC")
+	// Report matched rather than changed rows, as PostgreSQL and SQLite do,
+	// so a conditional UPDATE that rewrites the same value still counts.
+	q.Set("clientFoundRows", "true")
 	if q.Get("charset") == "" && q.Get("collation") == "" {
 		q.Set("collation", "utf8mb4_bin")
 	}

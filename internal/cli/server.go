@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"strconv"
 
 	"github.com/netrove/netrove/internal/controller"
 	"github.com/netrove/netrove/internal/logging"
@@ -13,6 +14,7 @@ func controllerCmd() *Command {
 	var (
 		cfg                 controller.Config
 		logFormat, logLevel string
+		collectorConc       string
 	)
 	return &Command{
 		Name:  "controller",
@@ -27,6 +29,7 @@ func controllerCmd() *Command {
 			fs.StringVar(&cfg.TLSKey, "tls-key", "", "PEM private key (env NETROVE_TLS_KEY)")
 			fs.StringVar(&cfg.DatabaseURL, "database-url", "", "sqlite:///path, postgres://... or mysql://... (env NETROVE_DATABASE_URL, default SQLite in the data dir)")
 			fs.BoolVar(&cfg.InsecureHTTP, "insecure-http", false, "serve plain HTTP, only behind a TLS-terminating proxy (env NETROVE_INSECURE_HTTP)")
+			fs.StringVar(&collectorConc, "collector-concurrency", "", "devices the built-in collector backs up at once; 0 disables it (env NETROVE_COLLECTOR_CONCURRENCY, default 32)")
 			fs.StringVar(&logFormat, "log-format", "", "json or text (env NETROVE_LOG_FORMAT, default json)")
 			fs.StringVar(&logLevel, "log-level", "", "debug, info, warn or error (env NETROVE_LOG_LEVEL, default info)")
 		},
@@ -48,6 +51,12 @@ func controllerCmd() *Command {
 			fill(&logFormat, "NETROVE_LOG_FORMAT", "json")
 			fill(&logLevel, "NETROVE_LOG_LEVEL", "info")
 			cfg.InsecureHTTP = cfg.InsecureHTTP || envBool(env, "NETROVE_INSECURE_HTTP")
+			fill(&collectorConc, "NETROVE_COLLECTOR_CONCURRENCY", "32")
+			n, err := strconv.Atoi(collectorConc)
+			if err != nil || n < 0 || n > 4096 {
+				return usageErrorf("--collector-concurrency must be a number from 0 to 4096, got %q", collectorConc)
+			}
+			cfg.CollectorConcurrency = n
 
 			log, err := logging.New(env.Stderr, logFormat, logLevel)
 			if err != nil {

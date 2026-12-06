@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -20,10 +21,12 @@ import (
 	"github.com/netrove/netrove/internal/auth"
 	"github.com/netrove/netrove/internal/buildinfo"
 	"github.com/netrove/netrove/internal/inventory"
+	"github.com/netrove/netrove/internal/scheduler"
 	"github.com/netrove/netrove/internal/secrets"
 	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/templates"
 	"github.com/netrove/netrove/internal/tlsutil"
+	"github.com/netrove/netrove/internal/versions"
 	"github.com/netrove/netrove/pkg/ext"
 	"github.com/netrove/netrove/web"
 )
@@ -37,6 +40,10 @@ type Config struct {
 	InsecureHTTP bool   // serve plain HTTP, for use behind a TLS-terminating proxy
 	DatabaseURL  string // sqlite:, postgres:// or mysql:// URL
 	MasterKey    string // base64 master key; default data-dir/master.key
+
+	// CollectorConcurrency is how many devices the built-in collector backs
+	// up at once; 0 disables it, so only remote collectors do backups.
+	CollectorConcurrency int
 }
 
 // DefaultDatabaseURL is the SQLite database inside the data directory.
@@ -52,6 +59,8 @@ type Controller struct {
 	db         *store.DB
 	auth       *auth.Service
 	inventory  *inventory.Service
+	versions   *versions.Store
+	scheduler  *scheduler.Scheduler
 	instanceID string
 	setupCode  string
 	ready      atomic.Bool
@@ -150,6 +159,8 @@ func (c *Controller) Open(ctx context.Context) error {
 		_ = db.Close()
 		return err
 	}
+	c.versions = versions.New(db)
+	c.scheduler = scheduler.New(db, c.inventory, c.versions, c.log)
 	c.db = db
 	return nil
 }
@@ -255,6 +266,15 @@ func (c *Controller) Run(ctx context.Context) error {
 			errc <- srv.Serve(ln)
 		}
 	}()
+	bgCtx, stopBackground := context.WithCancel(ctx)
+	var bg sync.WaitGroup
+	defer bg.Wait()
+	defer stopBackground()
+	bg.Go(func() { _ = c.scheduler.Run(bgCtx) })
+	if n := c.cfg.CollectorConcurrency; n > 0 {
+		lc := &scheduler.LocalCollector{Scheduler: c.scheduler, Name: "builtin", Pools: []string{"default"}, Concurrency: n}
+		bg.Go(func() { _ = lc.Run(bgCtx) })
+	}
 	c.ready.Store(true)
 
 	select {
@@ -264,6 +284,8 @@ func (c *Controller) Run(ctx context.Context) error {
 	}
 	c.ready.Store(false)
 	c.log.Info("shutting down")
+	stopBackground()
+	bg.Wait()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	if err := srv.Shutdown(shutdownCtx); err != nil {
