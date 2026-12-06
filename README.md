@@ -30,24 +30,38 @@ devices.
 
 ## Quick start
 
-Netrove ships as a single container image.
+Netrove ships as a single container image. Until images are published,
+build it from this repository:
 
 ```sh
+docker build -t netrove/netrove https://github.com/netrove/netrove.git#main
 docker run -d --name netrove -p 8443:8443 -v netrove-data:/data netrove/netrove
 ```
 
-Open https://localhost:8443. On first start Netrove creates a self-signed
-certificate; pass `--tls-cert` and `--tls-key` (or `NETROVE_TLS_CERT` and
-`NETROVE_TLS_KEY`) to use your own.
+On first start Netrove creates a self-signed certificate; pass `--tls-cert`
+and `--tls-key` (or `NETROVE_TLS_CERT` and `NETROVE_TLS_KEY`) to use your
+own. The management UI is not part of this build yet, so use the CLI, which
+is built into the same binary.
 
-Until the first admin exists, the controller prints a one-time setup code in
-its log (`docker logs netrove`). Use it to create the admin account, either
-in the browser or with the CLI that is built into the same binary:
+There is no default password. Until the first admin exists, the controller
+prints a one-time setup code in its log (`docker logs netrove`). Use it to
+create the admin account:
 
 ```sh
 docker exec -it netrove netrove setup --server https://localhost:8443 \
   --insecure-skip-tls-verify --code ABCD-EFGH-JKLM
 docker exec -it netrove netrove whoami
+```
+
+To try Netrove without network devices, start the built-in simulated Cisco
+IOS-XE switch next to the controller and add it as a device at 127.0.0.1
+port 2222 (SSH) or 2323 (Telnet), user `lab`, password `lab-password`.
+`simulate-device --change` edits its configuration so the next backup finds
+a change.
+
+```sh
+docker exec -d netrove netrove simulate-device
+docker exec netrove netrove simulate-device --change
 ```
 
 `netrove login` saves the server and session in `~/.config/netrove/config.json`.

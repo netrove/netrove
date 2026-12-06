@@ -38,6 +38,11 @@ type Device struct {
 	Banner string
 	// LegacyOnly offers only diffie-hellman-group1-sha1 key exchange.
 	LegacyOnly bool
+	// Output, when set, produces command output instead of Commands; ok
+	// false means an unknown command.
+	Output func(cmd string) (string, bool)
+	// OnCommand, when set, is called with every command line received.
+	OnCommand func(cmd string)
 }
 
 // Server is a running fake device.
@@ -55,13 +60,29 @@ type Server struct {
 // Start runs the device on 127.0.0.1 until the test ends.
 func Start(t testing.TB, dev Device) *Server {
 	t.Helper()
-	_, priv, err := ed25519.GenerateKey(rand.Reader)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	signer, err := ssh.NewSignerFromKey(priv)
+	t.Cleanup(func() { _ = ln.Close() })
+	s, err := Serve(ln, dev, nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+	return s
+}
+
+// Serve runs the device as an SSH server on ln until ln is closed. The host
+// key is hostKey, or a new one when nil.
+func Serve(ln net.Listener, dev Device, hostKey ssh.Signer) (*Server, error) {
+	if hostKey == nil {
+		_, priv, err := ed25519.GenerateKey(rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		if hostKey, err = ssh.NewSignerFromKey(priv); err != nil {
+			return nil, err
+		}
 	}
 	s := &Server{dev: dev}
 	s.cfg = &ssh.ServerConfig{
@@ -76,17 +97,13 @@ func Start(t testing.TB, dev Device) *Server {
 	if dev.LegacyOnly {
 		s.cfg.KeyExchanges = []string{"diffie-hellman-group1-sha1"}
 	}
-	s.cfg.AddHostKey(signer)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
+	s.cfg.AddHostKey(hostKey)
 	s.ln = ln
-	s.Addr = "127.0.0.1"
-	s.Port = ln.Addr().(*net.TCPAddr).Port
-	t.Cleanup(func() { _ = ln.Close() })
+	if a, ok := ln.Addr().(*net.TCPAddr); ok {
+		s.Addr, s.Port = a.IP.String(), a.Port
+	}
 	go s.serve()
-	return s
+	return s, nil
 }
 
 // Commands returns every command line the device received.
@@ -160,6 +177,9 @@ func (s *Server) cli(ch io.ReadWriter) {
 		s.mu.Lock()
 		s.commands = append(s.commands, cmd)
 		s.mu.Unlock()
+		if s.dev.OnCommand != nil {
+			s.dev.OnCommand(cmd)
+		}
 		switch {
 		case cmd == "":
 		case cmd == "exit" || cmd == "quit":
@@ -181,6 +201,9 @@ func (s *Server) cli(ch io.ReadWriter) {
 			select {} //nolint:staticcheck // block forever, like a stuck device
 		default:
 			out, known := s.dev.Commands[cmd]
+			if s.dev.Output != nil {
+				out, known = s.dev.Output(cmd)
+			}
 			if !known {
 				out = "                 ^\n% Invalid input detected at '^' marker."
 			}
@@ -257,20 +280,26 @@ func (l *lineReader) skipLF() {
 }
 
 // StartTelnet runs the device as a Telnet server on 127.0.0.1 until the
-// test ends. It negotiates options like Cisco IOS, then asks for a
-// username and password (only a password when Users has one entry with an
-// empty name), allowing three attempts per connection.
+// test ends. See ServeTelnet.
 func StartTelnet(t testing.TB, dev Device) *Server {
 	t.Helper()
-	s := &Server{dev: dev}
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.ln = ln
-	s.Addr = "127.0.0.1"
-	s.Port = ln.Addr().(*net.TCPAddr).Port
 	t.Cleanup(func() { _ = ln.Close() })
+	return ServeTelnet(ln, dev)
+}
+
+// ServeTelnet runs the device as a Telnet server on ln until ln is closed.
+// It negotiates options like Cisco IOS, then asks for a username and
+// password (only a password when Users has one entry with an empty name),
+// allowing three attempts per connection.
+func ServeTelnet(ln net.Listener, dev Device) *Server {
+	s := &Server{dev: dev, ln: ln}
+	if a, ok := ln.Addr().(*net.TCPAddr); ok {
+		s.Addr, s.Port = a.IP.String(), a.Port
+	}
 	go func() {
 		for {
 			conn, err := ln.Accept()

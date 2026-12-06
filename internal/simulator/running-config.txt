@@ -1,0 +1,42 @@
+Building configuration...
+
+Current configuration : 1873 bytes
+!
+! Last configuration change at 10:01:02 UTC Mon Dec 1 2026 by admin
+! NVRAM config last updated at 10:01:05 UTC Mon Dec 1 2026 by admin
+!
+version 17.9
+service timestamps debug datetime msec
+service password-encryption
+hostname {{hostname}}
+!
+enable secret 9 $9$abcdefghijkl$mnopqrstuvwxyz0123456789
+username netops privilege 15 secret 9 $9$zzzzzzzzzzzz$yyyyyyyyyyyy
+!
+vlan 10
+ name users
+vlan 20
+ name voice
+!
+interface GigabitEthernet1/0/1
+ description uplink to core
+ switchport mode trunk
+!
+interface GigabitEthernet1/0/2
+ description office desk 12
+ switchport access vlan 10
+ switchport voice vlan 20
+!
+interface Vlan10
+ ip address 10.10.0.1 255.255.255.0
+!
+ip route 0.0.0.0 0.0.0.0 10.0.0.254
+!
+snmp-server community public RO
+snmp-server community s3cr3t RW
+ntp server 10.0.0.53
+!
+line vty 0 4
+ transport input ssh telnet
+!
+end

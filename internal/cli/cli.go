@@ -54,6 +54,7 @@ func Root() *Command {
 		Sub: []*Command{
 			controllerCmd(),
 			collectorCmd(),
+			simulateDeviceCmd(),
 			versionCmd(),
 			healthcheckCmd(),
 			adminCmd(),
