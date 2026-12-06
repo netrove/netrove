@@ -55,9 +55,14 @@ Every flag can also be set as an environment variable.
 | `--listen` | `NETROVE_LISTEN` | `:8443` |
 | `--data-dir` | `NETROVE_DATA_DIR` | `/data` |
 | `--tls-cert`, `--tls-key` | `NETROVE_TLS_CERT`, `NETROVE_TLS_KEY` | self-signed |
+| `--database-url` | `NETROVE_DATABASE_URL` | `sqlite:///data/netrove.db` |
 | `--insecure-http` | `NETROVE_INSECURE_HTTP` | `false` |
 | `--log-format` | `NETROVE_LOG_FORMAT` | `json` |
 | `--log-level` | `NETROVE_LOG_LEVEL` | `info` |
+
+PostgreSQL (`postgres://...`) and MySQL 8.0+ (`mysql://user:pass@host:3306/db`)
+are supported for larger installations. The schema is migrated automatically
+at startup; `netrove admin migrate --dry-run` shows pending migrations.
 
 Health and metrics endpoints: `/healthz`, `/readyz`, `/metrics`.
 

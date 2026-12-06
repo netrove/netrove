@@ -16,6 +16,22 @@ make run        # run the control plane on http://127.0.0.1:8080 with state in .
 make image      # build the container image
 ```
 
+### Databases
+
+Netrove supports SQLite, PostgreSQL and MySQL 8.0+. Store tests always run on
+SQLite; to also run them on the other two, point these variables at servers
+where the user may create databases (each test creates and drops its own):
+
+```sh
+export NETROVE_TEST_POSTGRES_URL='postgres://netrove:netrove@127.0.0.1:5432/netrove?sslmode=disable'
+export NETROVE_TEST_MYSQL_URL='mysql://root:netrove@127.0.0.1:3306/netrove'
+```
+
+Schema changes go in `internal/store/migrations/<dialect>/NNNN_name.sql`, one
+file per dialect with the same number and name; a test enforces this. Write
+SQL that all three accept where possible and keep dialect differences inside
+`internal/store`.
+
 ### The API comes first
 
 `api/openapi.yaml` is the single source of truth for the REST API. The server
@@ -35,6 +51,7 @@ result; CI fails when generated code is stale.
 | `internal/cli` | Command line: server roles and client commands |
 | `internal/controller` | Control plane HTTP server |
 | `internal/apiserver` | `/api/v1` handlers |
+| `internal/store` | Database access, dialects and migrations |
 | `web` | Embedded web UI build output |
 | `deploy` | Docker Compose examples |
 

@@ -7,8 +7,11 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/netrove/netrove/pkg/ext"
 )
@@ -106,13 +109,37 @@ func TestExtensionsAreApplied(t *testing.T) {
 	}
 }
 
-func TestRunShutsDownOnCancel(t *testing.T) {
-	c := New(Config{Listen: "127.0.0.1:0", InsecureHTTP: true}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
+func TestRunMigratesServesAndShutsDown(t *testing.T) {
+	dir := t.TempDir()
+	c := New(Config{Listen: "127.0.0.1:0", InsecureHTTP: true, DataDir: dir}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() { done <- c.Run(ctx) }()
+	deadline := time.Now().Add(5 * time.Second)
+	for !c.ready.Load() {
+		select {
+		case err := <-done:
+			t.Fatalf("Run exited early: %v", err)
+		default:
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("controller did not become ready")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if id, err := c.db.GetSetting(ctx, "instance_id"); err != nil || len(id) != 32 {
+		t.Fatalf("instance_id = %q, %v", id, err)
+	}
+	rec := httptest.NewRecorder()
+	c.Handler().ServeHTTP(rec, httptest.NewRequest("GET", "/readyz", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("readyz = %d", rec.Code)
+	}
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "netrove.db")); err != nil {
+		t.Fatalf("default SQLite database not created: %v", err)
 	}
 }

@@ -23,6 +23,9 @@ linters:
         - fmt.Fprintln
         - (io.Closer).Close
         - (io.ReadCloser).Close
+        - (*database/sql.DB).Close
+        - (*database/sql.Conn).Close
+        - (*database/sql.Rows).Close
     revive:
       rules:
         - name: exported

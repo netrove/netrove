@@ -5,6 +5,8 @@ package controller
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,6 +18,7 @@ import (
 
 	"github.com/netrove/netrove/internal/apiserver"
 	"github.com/netrove/netrove/internal/buildinfo"
+	"github.com/netrove/netrove/internal/store"
 	"github.com/netrove/netrove/internal/tlsutil"
 	"github.com/netrove/netrove/pkg/ext"
 	"github.com/netrove/netrove/web"
@@ -28,6 +31,12 @@ type Config struct {
 	TLSCert      string // optional PEM certificate path
 	TLSKey       string // optional PEM key path
 	InsecureHTTP bool   // serve plain HTTP, for use behind a TLS-terminating proxy
+	DatabaseURL  string // sqlite:, postgres:// or mysql:// URL
+}
+
+// DefaultDatabaseURL is the SQLite database inside the data directory.
+func DefaultDatabaseURL(dataDir string) string {
+	return "sqlite://" + filepath.Join(dataDir, "netrove.db")
 }
 
 // Controller is a configured control plane.
@@ -35,6 +44,7 @@ type Controller struct {
 	cfg     Config
 	log     *slog.Logger
 	ext     *ext.Registry
+	db      *store.DB
 	ready   atomic.Bool
 	started time.Time
 }
@@ -54,12 +64,20 @@ func (c *Controller) Handler() http.Handler {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		_, _ = w.Write([]byte("ok\n"))
 	})
-	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		if !c.ready.Load() {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			_, _ = w.Write([]byte("starting\n"))
 			return
+		}
+		if c.db != nil {
+			if err := c.db.PingContext(r.Context()); err != nil {
+				c.log.Warn("readiness check: database unreachable", "err", err)
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte("database unreachable\n"))
+				return
+			}
 		}
 		_, _ = w.Write([]byte("ok\n"))
 	})
@@ -91,8 +109,26 @@ func (c *Controller) serveMetrics(w http.ResponseWriter, _ *http.Request) {
 	fmt.Fprintf(w, "netrove_start_time_seconds %d\n", c.started.Unix())
 }
 
-// Run serves until ctx is cancelled, then shuts down gracefully.
+// Run opens and migrates the database, then serves until ctx is cancelled
+// and shuts down gracefully.
 func (c *Controller) Run(ctx context.Context) error {
+	if c.cfg.DatabaseURL == "" {
+		c.cfg.DatabaseURL = DefaultDatabaseURL(c.cfg.DataDir)
+	}
+	db, err := store.Open(ctx, c.cfg.DatabaseURL, c.log)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if _, err := db.Migrate(ctx); err != nil {
+		return err
+	}
+	instanceID, err := db.SetSettingIfAbsent(ctx, "instance_id", newInstanceID())
+	if err != nil {
+		return fmt.Errorf("read instance ID: %w", err)
+	}
+	c.db = db
+
 	srv := &http.Server{
 		Handler:           c.Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
@@ -120,7 +156,8 @@ func (c *Controller) Run(ctx context.Context) error {
 	bi := buildinfo.Get()
 	c.log.Info("netrove controller started",
 		"version", bi.Version, "commit", bi.Commit, "edition", c.ext.Edition,
-		"url", fmt.Sprintf("%s://%s", scheme, displayAddr(ln.Addr())), "data_dir", c.cfg.DataDir)
+		"url", fmt.Sprintf("%s://%s", scheme, displayAddr(ln.Addr())), "data_dir", c.cfg.DataDir,
+		"database", db.String(), "instance_id", instanceID)
 
 	errc := make(chan error, 1)
 	go func() {
@@ -148,6 +185,12 @@ func (c *Controller) Run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+func newInstanceID() string {
+	b := make([]byte, 16)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
 }
 
 func displayAddr(a net.Addr) string {

@@ -54,6 +54,7 @@ func Root() *Command {
 			collectorCmd(),
 			versionCmd(),
 			healthcheckCmd(),
+			adminCmd(),
 		},
 	}
 }

@@ -25,6 +25,7 @@ func controllerCmd() *Command {
 			fs.StringVar(&cfg.DataDir, "data-dir", "", "directory for persistent state (env NETROVE_DATA_DIR, default \"/data\")")
 			fs.StringVar(&cfg.TLSCert, "tls-cert", "", "PEM certificate; a self-signed one is created when unset (env NETROVE_TLS_CERT)")
 			fs.StringVar(&cfg.TLSKey, "tls-key", "", "PEM private key (env NETROVE_TLS_KEY)")
+			fs.StringVar(&cfg.DatabaseURL, "database-url", "", "sqlite:///path, postgres://... or mysql://... (env NETROVE_DATABASE_URL, default SQLite in the data dir)")
 			fs.BoolVar(&cfg.InsecureHTTP, "insecure-http", false, "serve plain HTTP, only behind a TLS-terminating proxy (env NETROVE_INSECURE_HTTP)")
 			fs.StringVar(&logFormat, "log-format", "", "json or text (env NETROVE_LOG_FORMAT, default json)")
 			fs.StringVar(&logLevel, "log-level", "", "debug, info, warn or error (env NETROVE_LOG_LEVEL, default info)")
@@ -40,6 +41,7 @@ func controllerCmd() *Command {
 			}
 			fill(&cfg.Listen, "NETROVE_LISTEN", ":8443")
 			fill(&cfg.DataDir, "NETROVE_DATA_DIR", "/data")
+			fill(&cfg.DatabaseURL, "NETROVE_DATABASE_URL", controller.DefaultDatabaseURL(cfg.DataDir))
 			fill(&cfg.TLSCert, "NETROVE_TLS_CERT", "")
 			fill(&cfg.TLSKey, "NETROVE_TLS_KEY", "")
 			fill(&logFormat, "NETROVE_LOG_FORMAT", "json")

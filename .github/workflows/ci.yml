@@ -16,6 +16,28 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: netrove
+          POSTGRES_PASSWORD: netrove
+          POSTGRES_DB: netrove
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U netrove" --health-interval 5s --health-timeout 5s --health-retries 20
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: netrove
+          MYSQL_DATABASE: netrove
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd "mysqladmin ping -h 127.0.0.1 -pnetrove" --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      # Each test creates and drops its own database on these servers.
+      NETROVE_TEST_POSTGRES_URL: postgres://netrove:netrove@127.0.0.1:5432/netrove?sslmode=disable
+      NETROVE_TEST_MYSQL_URL: mysql://root:netrove@127.0.0.1:3306/netrove
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6

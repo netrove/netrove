@@ -83,3 +83,19 @@ func TestControllerRejectsBadLogLevel(t *testing.T) {
 		t.Fatalf("code %d, stderr %q", code, errOut)
 	}
 }
+
+func TestAdminMigrate(t *testing.T) {
+	envs := map[string]string{"NETROVE_DATA_DIR": t.TempDir()}
+	code, out, errOut := run(t, envs, "admin", "migrate", "--dry-run")
+	if code != 0 || !strings.Contains(out, "Applied: 0") || !strings.Contains(out, "0001 settings") {
+		t.Fatalf("dry run: code %d, out %q, err %q", code, out, errOut)
+	}
+	code, out, errOut = run(t, envs, "admin", "migrate")
+	if code != 0 || !strings.Contains(out, "applied 0001 settings") {
+		t.Fatalf("migrate: code %d, out %q, err %q", code, out, errOut)
+	}
+	code, out, _ = run(t, envs, "admin", "migrate")
+	if code != 0 || !strings.Contains(out, "up to date") {
+		t.Fatalf("second migrate: code %d, out %q", code, out)
+	}
+}
