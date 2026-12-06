@@ -26,6 +26,10 @@ linters:
         - (*database/sql.DB).Close
         - (*database/sql.Conn).Close
         - (*database/sql.Rows).Close
+        - (net.Conn).Close
+        - (*golang.org/x/crypto/ssh.Client).Close
+        - (*golang.org/x/crypto/ssh.Session).Close
+        - (golang.org/x/crypto/ssh.Channel).Close
     revive:
       rules:
         - name: exported
