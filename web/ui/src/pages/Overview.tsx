@@ -4,7 +4,7 @@ import { deviceState, DeviceStatePill } from "../lib/status";
 import { failureSummary } from "../lib/rates";
 import { ago, duration, shortId } from "../lib/format";
 import { QueueChart, RunRateChart } from "../components/charts";
-import { ErrorBox, Section } from "../components/ui";
+import { ErrorBox, PageHeader, Section, Stat } from "../components/ui";
 import { SimpleTable } from "../components/DataTable";
 import { poolsFrom } from "./NodePools";
 import { useAccessProfiles } from "../lib/queries";
@@ -31,32 +31,30 @@ export function Overview() {
 
   return (
     <>
-      <h1>Overview</h1>
+      <PageHeader icon="gauge" title="Overview" description="The health of every backup at a glance: what is failing, what is running, and what changed recently." />
       <ErrorBox error={devices.error} title="Cannot load devices" />
-      <div className="totals">
-        <Link to="/devices"><b>{ds.length}</b><span>Devices</span></Link>
-        <Link to="/devices?state=ok"><b>{count("ok")}</b><span>Ready</span></Link>
-        <Link to="/devices?state=failing" className={count("failing", "breaker") ? "bad" : undefined}><b>{count("failing", "breaker")}</b><span>Failing</span></Link>
-        <Link to="/devices?state=overdue" className={count("overdue") ? "warn" : undefined}><b>{count("overdue")}</b><span>Overdue</span></Link>
-        <Link to="/devices?state=notready" className={count("notready") ? "warn" : undefined}><b>{count("notready")}</b><span>Not ready</span></Link>
-        <Link to="/runs?state=running"><b>{running.data?.items.length ?? "—"}</b><span>Running</span></Link>
-        <Link to="/runs?state=queued"><b>{queued.data?.items.length ?? "—"}</b><span>Queued</span></Link>
-        <Link to="/node-pools" className={online < totalCollectors ? "bad" : undefined}>
-          <b>{1 + online} / {1 + totalCollectors}</b><span>Collectors online</span>
-        </Link>
+      <div className="stats">
+        <Stat to="/devices" icon="router" label="Devices" value={ds.length} />
+        <Stat to="/devices?state=ok" icon="check" tone="ok" label="Ready" value={count("ok")} />
+        <Stat to="/devices?state=failing" icon="alert" tone={count("failing", "breaker") ? "bad" : "mute"} label="Failing" value={count("failing", "breaker")} />
+        <Stat to="/devices?state=overdue" icon="clock" tone={count("overdue") ? "warn" : "mute"} label="Overdue" value={count("overdue")} />
+        <Stat to="/devices?state=notready" icon="help" tone={count("notready") ? "warn" : "mute"} label="Not ready" value={count("notready")} />
+        <Stat to="/runs?state=running" icon="activity" label="Running" value={running.data?.items.length ?? "—"} />
+        <Stat to="/runs?state=queued" icon="layers" tone="mute" label="Queued" value={queued.data?.items.length ?? "—"} />
+        <Stat to="/node-pools" icon="server" tone={online < totalCollectors ? "bad" : "ok"} label="Collectors online" value={`${1 + online} / ${1 + totalCollectors}`} />
       </div>
 
       <div className="grid2">
-        <Section title="Backup runs" extra="per minute" cli="netrove get runs">
+        <Section title="Backup runs" icon="activity" extra="per minute" cli="netrove get runs">
           <RunRateChart filter={{}} />
         </Section>
-        <Section title="Run queue" extra="sampled on each refresh" cli="netrove get runs --state queued">
+        <Section title="Run queue" icon="layers" extra="sampled on each refresh" cli="netrove get runs --state queued">
           <QueueChart />
         </Section>
       </div>
 
       <div className="grid2">
-        <Section title="Node pools" cli="netrove get collectors">
+        <Section title="Node pools" icon="network" cli="netrove get collectors">
           <SimpleTable
             heads={["Pool", "Collectors online", "Running", "Devices"]}
             numeric={[1, 2, 3]}
@@ -70,7 +68,7 @@ export function Overview() {
             ])}
           />
         </Section>
-        <Section title="Failures in the last hour" cli="netrove get runs --state failed">
+        <Section title="Failures in the last hour" icon="alert" cli="netrove get runs --state failed">
           <ErrorBox error={failedHour.error} />
           <SimpleTable
             heads={["Failure", "Runs", "Devices", "Latest", "What to check"]}
@@ -89,7 +87,7 @@ export function Overview() {
         </Section>
       </div>
 
-      <Section title="Needs attention" extra={`${attention.length} devices`} cli="netrove get devices">
+      <Section title="Needs attention" icon="alert" extra={`${attention.length} devices`} cli="netrove get devices">
         <SimpleTable
           heads={["Device", "State", "Failure", "Backup group", "Last success", "Problems"]}
           empty="Every device is backing up on schedule."
@@ -109,7 +107,7 @@ export function Overview() {
         )}
       </Section>
 
-      <Section title="Recent configuration changes" cli="netrove get runs --state succeeded">
+      <Section title="Recent configuration changes" icon="git" cli="netrove get runs --state succeeded">
         <SimpleTable
           heads={["Device", "Version", "Changed", "Run", "Took"]}
           empty="No configuration changes recently."

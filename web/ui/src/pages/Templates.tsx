@@ -1,7 +1,7 @@
 import { Link, useParams } from "react-router";
 import { useDevices, useTemplate, useTemplates } from "../lib/queries";
 import { DataTable, SimpleTable } from "../components/DataTable";
-import { ErrorBox, KV, Loading, Pill, Section } from "../components/ui";
+import { ErrorBox, KV, Loading, PageHeader, Pill, Section } from "../components/ui";
 import { DeviceStatePill } from "../lib/status";
 import { ago } from "../lib/format";
 
@@ -9,8 +9,11 @@ export function Templates() {
   const t = useTemplates();
   return (
     <>
-      <h1>Templates</h1>
-      <p className="mute">A template says how to log in to a kind of device and which commands produce its configuration. Templates are YAML.</p>
+      <PageHeader
+        icon="template"
+        title="Templates"
+        description="A template says how to log in to a kind of device, which commands produce its configuration and how to clean it. Templates are YAML; built-in ones cover the common vendors."
+      />
       <ErrorBox error={t.error} />
       {t.isPending ? (
         <Loading />
@@ -41,17 +44,14 @@ export function TemplateDetail() {
   const ds = (devices.data?.items ?? []).filter((d) => d.spec.template === name);
   return (
     <>
-      <div className="crumb">
-        <Link to="/templates">Templates</Link> /
-      </div>
-      <h1>{name}</h1>
+      <PageHeader icon="template" crumbs={[["/templates", "Templates"]]} title={name} description={t.data?.description} badge={t.data && <Pill tone={t.data.source === "custom" ? "info" : "mute"}>{t.data.source}</Pill>} />
       <ErrorBox error={t.error} />
       {t.isPending ? (
         <Loading />
       ) : (
         t.data && (
           <>
-            <Section title="Overview" cli={`netrove describe template ${name}`}>
+            <Section title="Overview" icon="info" cli={`netrove describe template ${name}`}>
               <KV
                 items={[
                   ["Vendor", t.data.vendor],
@@ -62,10 +62,10 @@ export function TemplateDetail() {
                 ]}
               />
             </Section>
-            <Section title="Definition">
+            <Section title="Definition" icon="file">
               <pre className="yaml">{t.data.yaml}</pre>
             </Section>
-            <Section title="Devices using it" extra={`${ds.length}`} open={ds.length > 0 && ds.length <= 50}>
+            <Section title="Devices using it" icon="router" extra={`${ds.length}`} open={ds.length > 0 && ds.length <= 50}>
               <SimpleTable
                 heads={["Device", "State", "Last success"]}
                 rows={ds.map((d) => [<Link to={`/devices/${encodeURIComponent(d.metadata.name)}`}>{d.metadata.name}</Link>, <DeviceStatePill d={d} />, ago(d.status?.lastSuccessAt)])}

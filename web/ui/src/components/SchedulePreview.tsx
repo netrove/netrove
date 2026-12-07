@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { api, ApiError, call, errorText, type S } from "../api/client";
+import { Icon } from "./icons";
 
 /** Formats a UTC time in an IANA time zone; falls back to the browser's zone. */
 export function inZone(t: string, tz?: string): string {
@@ -37,34 +38,46 @@ export function SchedulePreview({ schedule, count = 5 }: { schedule: S["Schedule
     };
   }, [key, count]);
 
-  if (!res) return <p className="mute">Checking the schedule…</p>;
+  if (!res)
+    return (
+      <div className="preview" role="status">
+        <span className="spin" /> Checking the schedule…
+      </div>
+    );
   if ("err" in res) {
     const e = res.err;
     const msgs = e instanceof ApiError && e.errors?.length ? e.errors.map((x) => x.message) : [errorText(e)];
     return (
-      <p className="bad" role="alert">
-        {msgs.join(" · ")}
-      </p>
+      <div className="preview bad" role="alert">
+        <Icon name="alert" />
+        <span>This schedule is not valid: {msgs.join(" · ")}</span>
+      </div>
     );
   }
   const p = res.ok;
   const tz = p.schedule.timezone ?? "UTC";
   if (p.nextRuns.length === 0)
     return (
-      <p className="mute">
-        Each device runs every {p.schedule.every ?? schedule.every} at its own fixed offset, spread across the interval.
-      </p>
+      <div className="preview" aria-label="Schedule">
+        <Icon name="calendar" />
+        <span>
+          Each device is backed up every <b>{p.schedule.every ?? schedule.every}</b>, at its own fixed offset spread across the interval, so the devices do not all start at once.
+        </span>
+      </div>
     );
   return (
-    <div className="mute" aria-label="Next scheduled times">
-      Next runs ({tz}):{" "}
-      {p.nextRuns.map((t, i) => (
-        <span key={t} title={new Date(t).toLocaleString()}>
-          {i > 0 && " · "}
-          <b style={{ color: "var(--ink)", fontWeight: 500 }}>{inZone(t, tz)}</b>
-        </span>
-      ))}
-      {p.spreadSeconds > 0 && <> — devices start within {spreadText(p.spreadSeconds)} after each</>}
+    <div className="preview" aria-label="Next scheduled times">
+      <Icon name="calendar" />
+      <span>
+        Next runs ({tz}):{" "}
+        {p.nextRuns.map((t, i) => (
+          <span key={t} title={new Date(t).toLocaleString()}>
+            {i > 0 && <span className="sep">·</span>}
+            <b>{inZone(t, tz)}</b>
+          </span>
+        ))}
+        {p.spreadSeconds > 0 && <> — devices start within {spreadText(p.spreadSeconds)} after each</>}
+      </span>
     </div>
   );
 }

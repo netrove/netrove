@@ -6,7 +6,8 @@ import { isLive, RunStatePill } from "../lib/status";
 import { failureSummary } from "../lib/rates";
 import { ago, duration, stamp, ts, shortId } from "../lib/format";
 import { DataTable, SimpleTable } from "../components/DataTable";
-import { ErrorBox, KV, Loading, Pill, Section } from "../components/ui";
+import { ErrorBox, KV, Loading, Notice, PageHeader, Pill, Section } from "../components/ui";
+import { Icon } from "../components/icons";
 
 const STATES: RunState[] = ["queued", "running", "succeeded", "failed", "skipped"];
 
@@ -28,11 +29,26 @@ export function Runs() {
   };
   const cli = ["netrove get runs", ...Object.entries(f).filter(([k, v]) => v && k !== "backupGroup").map(([k, v]) => `--${k.replace(/[A-Z]/g, (c) => "-" + c.toLowerCase())} ${v}`)].join(" ");
 
+  const select = (key: string, label: string, value: string, opts: string[], all: string) => (
+    <label className="control select filter-select">
+      <Icon name="filter" className="lead" />
+      <select value={value} onChange={(e) => setParam(key, e.target.value)} aria-label={label}>
+        <option value="">{all}</option>
+        {opts.map((o) => (
+          <option key={o} value={o}>
+            {o}
+          </option>
+        ))}
+      </select>
+      <Icon name="chevronDown" className="chev" />
+    </label>
+  );
+
   return (
     <>
-      <h1>Runs</h1>
+      <PageHeader icon="activity" title="Runs" description="Every backup attempt: what was queued, what ran, how long it took and why it failed. Newest first." />
       <FailureAnalysis onPick={(c) => setParams(new URLSearchParams({ state: "failed", failureClass: c }), { replace: true })} />
-      <Section title="Backup runs" extra="newest first, up to 500" cli={cli}>
+      <Section title="Backup runs" icon="list" extra="newest first, up to 500" cli={cli}>
         <ErrorBox error={runs.error} />
         {runs.isPending ? (
           <Loading />
@@ -44,29 +60,17 @@ export function Runs() {
             rowKey={(r) => r.id}
             filters={
               <>
-                <label>
-                  State
-                  <select value={f.state ?? ""} onChange={(e) => setParam("state", e.target.value)}>
-                    <option value="">All</option>
-                    {STATES.map((s) => (
-                      <option key={s}>{s}</option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Failure
-                  <select value={f.failureClass ?? ""} onChange={(e) => setParam("failureClass", e.target.value)}>
-                    <option value="">Any</option>
-                    {(classes.data?.items ?? []).map((c) => (
-                      <option key={c.name}>{c.name}</option>
-                    ))}
-                  </select>
-                </label>
+                {select("state", "Filter by state", f.state ?? "", STATES, "All states")}
+                {select("failureClass", "Filter by failure", f.failureClass ?? "", (classes.data?.items ?? []).map((c) => c.name), "Any failure")}
                 {f.device && (
-                  <button onClick={() => setParam("device", "")}>Device: {f.device} ✕</button>
+                  <button type="button" className="chip on" onClick={() => setParam("device", "")} title="Remove this filter">
+                    Device: {f.device} <Icon name="x" size={13} />
+                  </button>
                 )}
                 {f.backupGroup && (
-                  <button onClick={() => setParam("backupGroup", "")}>Group: {f.backupGroup} ✕</button>
+                  <button type="button" className="chip on" onClick={() => setParam("backupGroup", "")} title="Remove this filter">
+                    Group: {f.backupGroup} <Icon name="x" size={13} />
+                  </button>
                 )}
               </>
             }
@@ -108,7 +112,7 @@ function FailureAnalysis({ onPick }: { onPick: (failureClass: string) => void })
   const sum = failureSummary(failed.data?.items ?? []);
   const total = sum.reduce((n, f) => n + f.runs, 0);
   return (
-    <Section title="Failure analysis" extra="last 24 hours" cli="netrove get runs --state failed">
+    <Section title="Failure analysis" icon="alert" extra="last 24 hours" cli="netrove get runs --state failed">
       <ErrorBox error={failed.error} />
       <SimpleTable
         heads={["Failure class", "Runs", "Share", "Devices", "Latest", "Retried", "What to check"]}
@@ -129,21 +133,14 @@ function FailureAnalysis({ onPick }: { onPick: (failureClass: string) => void })
           ];
         })}
       />
-      {failed.data?.truncated && <p className="warn">More than 5,000 failed runs; the oldest are not counted.</p>}
+      {failed.data?.truncated && <Notice tone="warn">More than 5,000 failed runs; the oldest are not counted.</Notice>}
     </Section>
   );
 }
 
 export function RunDetail() {
   const { id = "" } = useParams();
-  return (
-    <>
-      <div className="crumb">
-        <Link to="/runs">Runs</Link> /
-      </div>
-      <RunTrace id={id} />
-    </>
-  );
+  return <RunTrace id={id} />;
 }
 
 /** A run's live trace: summary, steps, deliveries and log. */
@@ -192,17 +189,26 @@ export function RunTrace({ id, compact }: { id: string; compact?: boolean }) {
 
   return (
     <>
-      <h1>
-        Run {shortId(r.id)} <RunStatePill r={r} />
-      </h1>
+      <PageHeader
+        icon="activity"
+        crumbs={[["/runs", "Runs"]]}
+        title={`Run ${shortId(r.id)}`}
+        badge={<RunStatePill r={r} />}
+        description={
+          <>
+            Backup of <Link to={`/devices/${encodeURIComponent(r.device)}`}>{r.device}</Link>, queued {ago(r.queuedAt)}
+            {r.collector && <> on {r.collector}</>}.
+          </>
+        }
+      />
       {r.state === "failed" && (
-        <div className="error">
+        <Notice tone="bad">
           <b>{r.failureClass}</b>
           {r.message && <> — {r.message}</>}
           {r.advice && <div style={{ marginTop: 4 }}>What to check: {r.advice}</div>}
-        </div>
+        </Notice>
       )}
-      <Section title="Summary" cli={`netrove describe run ${r.id}`}>
+      <Section title="Summary" icon="info" cli={`netrove describe run ${r.id}`}>
         <KV
           items={[
             ["Device", <Link to={`/devices/${encodeURIComponent(r.device)}`}>{r.device}</Link>],
@@ -230,11 +236,11 @@ export function RunTrace({ id, compact }: { id: string; compact?: boolean }) {
           ]}
         />
       </Section>
-      <Section title="Steps" extra={isLive(r) ? "live" : undefined}>
+      <Section title="Steps" icon="list" extra={isLive(r) ? "live" : undefined}>
         {steps}
       </Section>
       {r.deliveries && r.deliveries.length > 0 && (
-        <Section title="Deliveries">
+        <Section title="Deliveries" icon="git">
           <Deliveries items={r.deliveries} />
         </Section>
       )}
@@ -301,7 +307,7 @@ function RunLog({ id, live }: { id: string; live: boolean }) {
   }, [lines, live]);
   const cls = { info: "", warn: "warn", error: "bad" } as const;
   return (
-    <Section title="Log" extra={`${lines.length} lines`} cli={`netrove logs ${id}${live ? " -f" : ""}`}>
+    <Section title="Log" icon="terminal" extra={`${lines.length} lines`} cli={`netrove logs ${id}${live ? " -f" : ""}`}>
       <ErrorBox error={err} />
       <pre className="log" ref={pre}>
         {lines.length === 0 && <span className="mute">No log lines yet.</span>}

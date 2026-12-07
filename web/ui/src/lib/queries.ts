@@ -156,7 +156,8 @@ export function useDiff(name: string, from: number, to: number) {
 
 /**
  * Runs an API action: tracks busy state, shows a toast with the matching
- * CLI command, reports errors and refreshes every query afterwards.
+ * CLI command, reports errors (to onError when given, else in a toast) and
+ * refreshes every query afterwards.
  */
 export function useAction() {
   const qc = useQueryClient();
@@ -164,7 +165,7 @@ export function useAction() {
   const fail = useFail();
   const [busy, setBusy] = useState(false);
   const run = useCallback(
-    async <T,>(fn: () => Promise<T>, done?: string | ((v: T) => string), cli?: string): Promise<T | undefined> => {
+    async <T,>(fn: () => Promise<T>, done?: string | ((v: T) => string), cli?: string, onError?: (e: unknown) => void): Promise<T | undefined> => {
       setBusy(true);
       try {
         const v = await fn();
@@ -173,7 +174,8 @@ export function useAction() {
         // Actions without a response body (204) resolve to true.
         return v === undefined ? (true as T) : v;
       } catch (e) {
-        fail(e);
+        if (onError) onError(e);
+        else fail(e);
         return undefined;
       } finally {
         setBusy(false);

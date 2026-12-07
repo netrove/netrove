@@ -6,6 +6,7 @@ import { Session, isAdmin, useSession, type SessionCtx } from "./lib/session";
 import { applyTheme, loadTheme } from "./lib/theme";
 import { useCollectors, useVersion } from "./lib/queries";
 import { ErrorBox, Loading } from "./components/ui";
+import { Icon, type IconName } from "./components/icons";
 import { Login, Setup } from "./pages/Auth";
 import { Overview } from "./pages/Overview";
 import { DeviceDetail, Devices } from "./pages/Devices";
@@ -17,16 +18,26 @@ import { TemplateDetail, Templates } from "./pages/Templates";
 import { AccessProfileDetail, AccessProfiles } from "./pages/AccessProfiles";
 import { Admin } from "./pages/Admin";
 
-const TABS: [string, string][] = [
-  ["/", "Overview"],
-  ["/devices", "Devices"],
-  ["/runs", "Runs"],
-  ["/backup-groups", "Backup Groups"],
-  ["/outputs", "Outputs"],
-  ["/node-pools", "Node Pools"],
-  ["/templates", "Templates"],
-  ["/access-profiles", "Access Profiles"],
-  ["/admin", "Admin"],
+const NAV: [string, [string, string, IconName][]][] = [
+  [
+    "Monitor",
+    [
+      ["/", "Overview", "gauge"],
+      ["/runs", "Runs", "activity"],
+    ],
+  ],
+  [
+    "Inventory",
+    [
+      ["/devices", "Devices", "router"],
+      ["/backup-groups", "Backup Groups", "database"],
+      ["/access-profiles", "Access Profiles", "key"],
+      ["/outputs", "Outputs", "git"],
+      ["/templates", "Templates", "template"],
+      ["/node-pools", "Node Pools", "network"],
+    ],
+  ],
+  ["Settings", [["/admin", "Administration", "settings"]]],
 ];
 
 const REFRESH_KEY = "netrove.refresh";
@@ -80,69 +91,99 @@ function Shell({ user }: { user: SessionCtx["user"] }) {
 
   return (
     <Session.Provider value={ctx}>
-      <Header refresh={refresh} setRefresh={(v) => { setRefresh(v); localStorage.setItem(REFRESH_KEY, String(v)); }} />
-      <nav className="tabs gut" aria-label="Sections">
-        {TABS.map(([to, label]) => (
-          <NavLink key={to} to={to} end={to === "/"}>
-            {label}
-          </NavLink>
-        ))}
-      </nav>
-      <main className="gut">
-        <Routes>
-          <Route path="/" element={<Overview />} />
-          <Route path="/devices" element={<Devices />} />
-          <Route path="/devices/:name" element={<DeviceDetail />} />
-          <Route path="/runs" element={<Runs />} />
-          <Route path="/runs/:id" element={<RunDetail />} />
-          <Route path="/backup-groups" element={<BackupGroups />} />
-          <Route path="/backup-groups/:name" element={<BackupGroupDetail />} />
-          <Route path="/outputs" element={<Outputs />} />
-          <Route path="/outputs/:name" element={<OutputDetail />} />
-          <Route path="/node-pools" element={<NodePools />} />
-          <Route path="/node-pools/:name" element={<NodePoolDetail />} />
-          <Route path="/templates" element={<Templates />} />
-          <Route path="/templates/:name" element={<TemplateDetail />} />
-          <Route path="/access-profiles" element={<AccessProfiles />} />
-          <Route path="/access-profiles/:name" element={<AccessProfileDetail />} />
-          <Route path="/admin" element={<Navigate to={isAdmin(user) ? "/admin/users" : "/admin/account"} replace />} />
-          <Route path="/admin/:sub" element={<Admin />} />
-          <Route path="*" element={<p>This page does not exist. <NavLink to="/">Go to the overview</NavLink>.</p>} />
-        </Routes>
-      </main>
+      <div className="shell">
+        <Sidebar />
+        <div className="main">
+          <Header refresh={refresh} setRefresh={(v) => { setRefresh(v); localStorage.setItem(REFRESH_KEY, String(v)); }} />
+          <main className="content">
+            <Routes>
+              <Route path="/" element={<Overview />} />
+              <Route path="/devices" element={<Devices />} />
+              <Route path="/devices/:name" element={<DeviceDetail />} />
+              <Route path="/runs" element={<Runs />} />
+              <Route path="/runs/:id" element={<RunDetail />} />
+              <Route path="/backup-groups" element={<BackupGroups />} />
+              <Route path="/backup-groups/:name" element={<BackupGroupDetail />} />
+              <Route path="/outputs" element={<Outputs />} />
+              <Route path="/outputs/:name" element={<OutputDetail />} />
+              <Route path="/node-pools" element={<NodePools />} />
+              <Route path="/node-pools/:name" element={<NodePoolDetail />} />
+              <Route path="/templates" element={<Templates />} />
+              <Route path="/templates/:name" element={<TemplateDetail />} />
+              <Route path="/access-profiles" element={<AccessProfiles />} />
+              <Route path="/access-profiles/:name" element={<AccessProfileDetail />} />
+              <Route path="/admin" element={<Navigate to={isAdmin(user) ? "/admin/users" : "/admin/account"} replace />} />
+              <Route path="/admin/:sub" element={<Admin />} />
+              <Route path="*" element={<p>This page does not exist. <NavLink to="/">Go to the overview</NavLink>.</p>} />
+            </Routes>
+          </main>
+        </div>
+      </div>
     </Session.Provider>
   );
 }
 
-function Header(props: { refresh: number; setRefresh: (v: number) => void }) {
+function Sidebar() {
   const v = useVersion();
   const collectors = useCollectors();
   const offline = collectors.data?.items.filter((c) => !c.online).length ?? 0;
+  return (
+    <aside className="sidebar">
+      <NavLink to="/" className="brand" aria-label="Netrove overview">
+        <span className="brand-mark">
+          <Icon name="database" size={19} />
+        </span>
+        <span>
+          <b>Netrove</b>
+          <small>Config backup</small>
+        </span>
+      </NavLink>
+      {NAV.map(([group, items]) => (
+        <nav className="nav-group" key={group} aria-label={group}>
+          <span>{group}</span>
+          {items.map(([to, label, icon]) => (
+            <NavLink key={to} to={to} end={to === "/"}>
+              <Icon name={icon} size={17} />
+              {label}
+            </NavLink>
+          ))}
+        </nav>
+      ))}
+      <div className="side-foot">
+        <div className="row" title={offline ? `${offline} collector(s) offline` : "Control plane reachable"}>
+          <span className={`lamp${offline ? " bad" : ""}`} />
+          {offline ? `${offline} collector${offline === 1 ? "" : "s"} offline` : "All systems normal"}
+        </div>
+        <div className="row">{v.data ? `Version ${v.data.version.replace(/^v/, "")}` : "Version …"}</div>
+      </div>
+    </aside>
+  );
+}
+
+function Header(props: { refresh: number; setRefresh: (v: number) => void }) {
   const { user, logout } = useSession();
   return (
-    <header className="top gut">
-      <div className="brand">
-        <b>Netrove</b>
-        <span title={offline ? `${offline} collector(s) offline` : "Control plane reachable"}>
-          <span className={`lamp${offline ? " bad" : ""}`} />
-          {v.data ? `v${v.data.version.replace(/^v/, "")}` : ""}
+    <header className="topbar">
+      <span className="spacer" />
+      <label className="control select filter-select" title="How often pages reload their data">
+        <Icon name="refresh" className="lead" />
+        <select value={props.refresh} onChange={(e) => props.setRefresh(Number(e.target.value))} aria-label="Auto refresh">
+          <option value={5000}>Auto refresh: 5 s</option>
+          <option value={10000}>Auto refresh: 10 s</option>
+          <option value={30000}>Auto refresh: 30 s</option>
+          <option value={0}>Auto refresh: off</option>
+        </select>
+        <Icon name="chevronDown" className="chev" />
+      </label>
+      <NavLink to="/admin/account" className="user-chip" title="My account">
+        <span className="avatar">{user.username.slice(0, 2)}</span>
+        <span>
+          {user.username} <small>· {user.role}</small>
         </span>
-      </div>
-      <div className="meta">
-        <label>
-          Refresh{" "}
-          <select value={props.refresh} onChange={(e) => props.setRefresh(Number(e.target.value))}>
-            <option value={5000}>every 5 s</option>
-            <option value={10000}>every 10 s</option>
-            <option value={30000}>every 30 s</option>
-            <option value={0}>manually</option>
-          </select>
-        </label>
-        <NavLink to="/admin/account">
-          {user.username} · {user.role}
-        </NavLink>
-        <button onClick={logout}>Log out</button>
-      </div>
+      </NavLink>
+      <button type="button" className="btn ghost" onClick={logout} title="Log out">
+        <Icon name="logout" /> Log out
+      </button>
     </header>
   );
 }

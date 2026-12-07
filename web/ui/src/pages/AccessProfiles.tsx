@@ -1,15 +1,19 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { api, call, type S } from "../api/client";
-import { useAccessProfiles, useAction, useCredentials, useDevices } from "../lib/queries";
+import { useAccessProfiles, useAction, useCollectors, useCredentials, useDevices } from "../lib/queries";
 import { isAdmin, useSession } from "../lib/session";
 import { DeviceStatePill } from "../lib/status";
-import { ago } from "../lib/format";
+import { ago, plural } from "../lib/format";
+import * as v from "../lib/validate";
 import { DataTable, SimpleTable } from "../components/DataTable";
-import { ConfirmDelete, ErrorBox, KV, Loading, Section } from "../components/ui";
-import { compact, Field, num } from "../components/forms";
+import { ConfirmDelete, Empty, ErrorBox, FormCard, KV, Loading, Menu, Notice, PageHeader, Pill, Section, type MenuItem } from "../components/ui";
+import { Icon } from "../components/icons";
+import { CreatableSelect, Field, FormErrors, FormGroup, NumberInput, RadioCards, TextInput, Toggle, num, useForm } from "../components/forms";
 
 type AP = S["AccessProfile"];
+type Protocol = NonNullable<AP["spec"]["protocol"]>;
 const path = (n: string) => `/access-profiles/${encodeURIComponent(n)}`;
 
 const proto = (a: AP) => {
@@ -20,45 +24,160 @@ const proto = (a: AP) => {
 
 export function AccessProfiles() {
   const { user } = useSession();
+  const qc = useQueryClient();
   const aps = useAccessProfiles();
+  const { run, busy } = useAction();
+  const [form, setForm] = useState<{ open: boolean; ap?: AP }>({ open: false });
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const formRef = useRef<HTMLDivElement>(null);
+  const admin = isAdmin(user);
+  const openForm = (ap?: AP) => {
+    setForm({ open: true, ap });
+    window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
+  };
+  const menu = (a: AP): MenuItem[] => {
+    const items: MenuItem[] = [{ label: "View details", icon: "eye", to: path(a.metadata.name) }];
+    if (admin) items.push({ divider: true, label: "" }, { label: "Delete…", icon: "trash", danger: true, disabled: (a.status?.devices ?? 0) > 0, onClick: () => setDeleting(a.metadata.name) });
+    return items;
+  };
   return (
     <>
-      <h1>Access Profiles</h1>
-      <p className="mute">An access profile says how to connect to devices: protocol, port, the credentials to try in order, and which node pool reaches them.</p>
-      <ErrorBox error={aps.error} />
+      <PageHeader
+        icon="key"
+        title="Access Profiles"
+        description="An access profile says how to connect to devices: protocol, port, the credentials to try in order, and which node pool reaches them."
+        actions={
+          admin && (
+            <button type="button" className="btn primary lg" onClick={() => openForm()}>
+              <Icon name="plus" /> Add Access Profile
+            </button>
+          )
+        }
+      />
+      <ErrorBox error={aps.error} title="Cannot load access profiles" />
       {aps.isPending ? (
-        <Loading />
+        <Loading what="access profiles" />
       ) : (
         <DataTable
           id="access-profiles"
           noun="access profile"
           rows={aps.data?.items ?? []}
           rowKey={(a) => a.metadata.name}
+          activeKey={form.open ? form.ap?.metadata.name : undefined}
+          onRefresh={() => void qc.invalidateQueries()}
+          refreshing={aps.isFetching}
+          empty={<Empty icon="key" title="No access profiles yet">Add one to tell Netrove how to log in to devices.</Empty>}
           columns={[
-            { key: "name", label: "Name", value: (a) => a.metadata.name, render: (a) => <Link to={path(a.metadata.name)}>{a.metadata.name}</Link> },
-            { key: "proto", label: "Protocol", value: proto },
-            { key: "creds", label: "Credential chain", value: (a) => (a.spec.credentials ?? []).join(" → ") },
+            {
+              key: "name",
+              label: "Name",
+              value: (a) => a.metadata.name,
+              render: (a) => (
+                <>
+                  <Link to={path(a.metadata.name)}>{a.metadata.name}</Link>
+                  {a.metadata.description && <span className="cell-sub">{a.metadata.description}</span>}
+                </>
+              ),
+            },
+            {
+              key: "proto",
+              label: "Protocol",
+              value: proto,
+              render: (a) => (
+                <span className="split">
+                  {proto(a)}
+                  {a.spec.protocol && a.spec.protocol !== "ssh" && (
+                    <Pill tone="warn" icon="alert">
+                      unencrypted
+                    </Pill>
+                  )}
+                </span>
+              ),
+            },
+            {
+              key: "creds",
+              label: "Credential chain",
+              value: (a) => (a.spec.credentials ?? []).join(" → "),
+              render: (a) => ((a.spec.credentials ?? []).length ? (a.spec.credentials ?? []).join(" → ") : <span className="warn">none — cannot log in</span>),
+            },
             { key: "pool", label: "Node pool", value: (a) => a.spec.nodePool ?? "default", render: (a) => <Link to={`/node-pools/${encodeURIComponent(a.spec.nodePool ?? "default")}`}>{a.spec.nodePool ?? "default"}</Link> },
             { key: "devices", label: "Devices", numeric: true, value: (a) => a.status?.devices ?? 0 },
             { key: "legacy", label: "Legacy SSH", value: (a) => (a.spec.legacyAlgorithms ? "yes" : "no"), hidden: true },
             { key: "timeouts", label: "Timeouts", value: (a) => `${a.spec.connectTimeoutSeconds ?? 15}s / ${a.spec.commandTimeoutSeconds ?? 120}s`, hidden: true },
           ]}
+          actions={(a) => (
+            <>
+              {admin && (
+                <button type="button" className="btn icon" title={`Edit ${a.metadata.name}`} aria-label={`Edit ${a.metadata.name}`} onClick={() => openForm(a)}>
+                  <Icon name="pencil" />
+                </button>
+              )}
+              <Menu items={menu(a)} label={`More actions for ${a.metadata.name}`} />
+            </>
+          )}
         />
       )}
-      {isAdmin(user) && (
-        <Section title="Add an access profile" open={false} cli="netrove create access-profile NAME --credentials tacacs,local">
-          <APForm />
-        </Section>
+      {admin && (
+        <div ref={formRef}>
+          <APForm
+            key={form.ap?.metadata.name ?? "new"}
+            ap={form.ap}
+            existing={(aps.data?.items ?? []).map((a) => a.metadata.name)}
+            open={form.open}
+            onToggle={(open) => setForm(open ? { open, ap: form.ap } : { open: false })}
+            onDone={() => setForm({ open: false })}
+          />
+        </div>
+      )}
+      {deleting && (
+        <ConfirmDelete
+          hideButton
+          open
+          onOpenChange={(o) => !o && setDeleting(null)}
+          name={deleting}
+          label="Delete access profile"
+          busy={busy}
+          consequence="An access profile can only be deleted once no device uses it. The credentials it lists are kept."
+          onDelete={() => void run(() => call(api.DELETE("/access-profiles/{name}", { params: { path: { name: deleting } } })), `Deleted ${deleting}`)}
+        />
       )}
     </>
   );
 }
 
-function APForm({ ap }: { ap?: AP }) {
+type Values = {
+  name: string;
+  description: string;
+  protocol: Protocol;
+  port: string;
+  telnetPort: string;
+  credentials: string[];
+  nodePool: string;
+  legacy: boolean;
+  connectTimeout: string;
+  commandTimeout: string;
+};
+
+const SERVER_FIELDS: Record<string, keyof Values> = {
+  "metadata.name": "name",
+  "metadata.description": "description",
+  "spec.protocol": "protocol",
+  "spec.port": "port",
+  "spec.telnetPort": "telnetPort",
+  "spec.credentials": "credentials",
+  "spec.nodePool": "nodePool",
+  "spec.connectTimeoutSeconds": "connectTimeout",
+  "spec.commandTimeoutSeconds": "commandTimeout",
+};
+
+function APForm(props: { ap?: AP; existing: string[]; open: boolean; onToggle?: (open: boolean) => void; onDone?: () => void }) {
+  const { ap } = props;
   const nav = useNavigate();
   const creds = useCredentials();
+  const aps = useAccessProfiles();
+  const collectors = useCollectors();
   const { run, busy } = useAction();
-  const init = () => ({
+  const init = (): Values => ({
     name: ap?.metadata.name ?? "",
     description: ap?.metadata.description ?? "",
     protocol: ap?.spec.protocol ?? "ssh",
@@ -67,114 +186,167 @@ function APForm({ ap }: { ap?: AP }) {
     credentials: ap?.spec.credentials ?? [],
     nodePool: ap?.spec.nodePool ?? "default",
     legacy: ap?.spec.legacyAlgorithms ?? false,
-    connectTimeout: ap?.spec.connectTimeoutSeconds?.toString() ?? "",
-    commandTimeout: ap?.spec.commandTimeoutSeconds?.toString() ?? "",
+    connectTimeout: ap?.spec.connectTimeoutSeconds?.toString() ?? "15",
+    commandTimeout: ap?.spec.commandTimeoutSeconds?.toString() ?? "120",
   });
-  const [f, setF] = useState(init);
-  useEffect(() => setF(init()), [ap?.metadata.resourceVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-  const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const allCreds = (creds.data?.items ?? []).map((c) => c.metadata.name).filter((n) => !f.credentials.includes(n));
+  const f = useForm<Values>(init, (x) => ({
+    name: ap ? undefined : v.check(x.name, v.name, (n) => (props.existing.includes(n) ? `An access profile named ${n} already exists.` : undefined)),
+    port: v.port(x.port),
+    telnetPort: x.protocol === "ssh-then-telnet" ? v.port(x.telnetPort) : undefined,
+    credentials: x.credentials.length === 0 ? "Add at least one credential, or devices using this profile cannot log in." : undefined,
+    nodePool: v.name(x.nodePool),
+    connectTimeout: v.int(1, 300, { required: true, unit: "seconds" })(x.connectTimeout),
+    commandTimeout: v.int(1, 3600, { required: true, unit: "seconds" })(x.commandTimeout),
+    description: v.maxLen(1000)(x.description),
+  }));
+  const x = f.values;
+  useEffect(() => f.reset(init()), [ap?.metadata.resourceVersion]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allCreds = (creds.data?.items ?? []).map((c) => c.metadata.name);
+  const unused = allCreds.filter((n) => !x.credentials.includes(n));
+  const pools = [...new Set(["default", ...(collectors.data?.items ?? []).map((c) => c.nodePool), ...(aps.data?.items ?? []).map((a) => a.spec.nodePool ?? "default")])].sort();
+  const defPort = x.protocol === "telnet" ? "23" : "22";
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
+  const submit = f.onSubmit((x) => {
     const body: AP = {
-      metadata: compact({ name: f.name, description: f.description, labels: ap?.metadata.labels, resourceVersion: ap?.metadata.resourceVersion }),
-      spec: compact({
-        protocol: f.protocol as AP["spec"]["protocol"],
-        port: num(f.port),
-        telnetPort: f.protocol === "ssh-then-telnet" ? num(f.telnetPort) : undefined,
-        credentials: f.credentials,
-        nodePool: f.nodePool,
-        legacyAlgorithms: f.legacy,
-        connectTimeoutSeconds: num(f.connectTimeout),
-        commandTimeoutSeconds: num(f.commandTimeout),
-      }),
+      metadata: { name: x.name, description: x.description || undefined, labels: ap?.metadata.labels, resourceVersion: ap?.metadata.resourceVersion },
+      spec: {
+        protocol: x.protocol,
+        port: num(x.port),
+        telnetPort: x.protocol === "ssh-then-telnet" ? num(x.telnetPort) : undefined,
+        credentials: x.credentials,
+        nodePool: x.nodePool,
+        legacyAlgorithms: x.protocol !== "telnet" && x.legacy,
+        connectTimeoutSeconds: num(x.connectTimeout),
+        commandTimeoutSeconds: num(x.commandTimeout),
+      },
     };
-    if (ap) void run(() => call(api.PUT("/access-profiles/{name}", { params: { path: { name: f.name } }, body })), `Saved ${f.name}`);
-    else void run(() => call(api.POST("/access-profiles", { body })), `Added ${f.name}`).then((x) => x && nav(path(x.metadata.name)));
-  };
+    const onError = (e: unknown) => f.serverError(e, SERVER_FIELDS);
+    if (ap) void run(() => call(api.PUT("/access-profiles/{name}", { params: { path: { name: x.name } }, body })), `Saved ${x.name}`, undefined, onError).then((ok) => ok && props.onDone?.());
+    else
+      void run(() => call(api.POST("/access-profiles", { body })), `Added ${x.name}`, undefined, onError).then((a) => {
+        if (!a) return;
+        props.onDone?.();
+        nav(path(a.metadata.name));
+      });
+  });
   const move = (i: number, d: number) => {
-    const c = [...f.credentials];
+    const c = [...x.credentials];
     [c[i], c[i + d]] = [c[i + d], c[i]];
-    setF({ ...f, credentials: c });
+    f.set("credentials", c);
   };
 
   return (
-    <form className="grid" onSubmit={submit}>
-      {!ap && (
-        <Field label="Name">
-          <input value={f.name} onChange={set("name")} required placeholder="default" />
+    <FormCard
+      icon={ap ? "pencil" : "plus"}
+      title={ap ? `Edit access profile ${ap.metadata.name}` : "Add an Access Profile"}
+      open={props.open}
+      onToggle={props.onToggle}
+      onSubmit={submit}
+      onCancel={() => {
+        f.reset(init());
+        props.onDone?.();
+      }}
+      submitLabel={ap ? "Save changes" : "Add Access Profile"}
+      busy={busy}
+      formRef={f.formRef}
+      problems={f.problems}
+      showProblems={f.submitted}
+      cli={ap ? undefined : `netrove create access-profile ${x.name || "NAME"} --credentials ${x.credentials.join(",") || "CREDENTIAL"} --protocol ${x.protocol}`}
+    >
+      <FormErrors items={f.serverOther} />
+      <Field label="Name" required info="Devices pick an access profile by this name. It cannot be changed later." hint={ap ? "The name cannot be changed." : "Lowercase letters, digits, '.', '_' or '-'."} error={f.err("name")}>
+        <TextInput {...f.bind("name")} icon="tag" placeholder="e.g. tacacs-ssh" disabled={!!ap} autoFocus={!ap} maxLength={63} />
+      </Field>
+      <Field label="Node pool" required info="The collectors that can reach these devices. The controller's built-in collector serves the default pool; remote collectors join other pools." error={f.err("nodePool")}>
+        <CreatableSelect {...f.bind("nodePool")} icon="network" options={pools} newLabel="＋ New pool…" newPlaceholder="e.g. dallas-dc" />
+      </Field>
+      <Field span={6} label="Description" info="Optional. Shown under the name in lists." error={f.err("description")}>
+        <TextInput {...f.bind("description")} icon="file" placeholder="Optional description…" maxLength={1000} />
+      </Field>
+
+      <FormGroup title="Connection" description="How Netrove logs in to the devices." />
+      <Field span={12} label="Protocol" required info="SSH is encrypted and the default. Telnet sends passwords in clear text; use it only for old devices without SSH.">
+        <RadioCards<Protocol>
+          value={x.protocol}
+          onChange={(p) => f.set("protocol", p)}
+          options={[
+            { value: "ssh", label: "SSH", icon: "lock", description: "Encrypted. Use this for every device that supports it." },
+            { value: "ssh-then-telnet", label: "SSH, else Telnet", icon: "retry", description: "Tries SSH first; uses Telnet only when SSH is not available, never after SSH rejected the login.", tone: "warn" },
+            { value: "telnet", label: "Telnet only", icon: "alert", description: "Unencrypted. Passwords cross the network in clear text.", tone: "warn" },
+          ]}
+        />
+      </Field>
+      <Field
+        label={x.protocol === "telnet" ? "Telnet port" : "SSH port"}
+        info="The TCP port to connect to. A device can override it with its own port."
+        hint={`Empty uses ${defPort}.`}
+        error={f.err("port")}
+      >
+        <NumberInput {...f.bind("port")} icon="plug" min={1} max={65535} placeholder={defPort} />
+      </Field>
+      {x.protocol === "ssh-then-telnet" && (
+        <Field label="Telnet port" info="The port used when falling back to Telnet." hint="Empty uses 23." error={f.err("telnetPort")}>
+          <NumberInput {...f.bind("telnetPort")} icon="plug" min={1} max={65535} placeholder="23" />
         </Field>
       )}
-      <label>
-        Protocol
-        <select value={f.protocol} onChange={set("protocol")}>
-          <option value="ssh">SSH</option>
-          <option value="ssh-then-telnet">SSH, else Telnet</option>
-          <option value="telnet">Telnet (unencrypted)</option>
-        </select>
-      </label>
-      <Field label="Port">
-        <input value={f.port} onChange={set("port")} inputMode="numeric" placeholder={f.protocol === "telnet" ? "23" : "22"} />
+      <Field label="Connect timeout" info="How long to wait for the device to answer and log in. 1 to 300 seconds." error={f.err("connectTimeout")}>
+        <NumberInput {...f.bind("connectTimeout")} icon="clock" min={1} max={300} suffix="seconds" />
       </Field>
-      {f.protocol === "ssh-then-telnet" && (
-        <Field label="Telnet port">
-          <input value={f.telnetPort} onChange={set("telnetPort")} inputMode="numeric" placeholder="23" />
-        </Field>
+      <Field label="Command timeout" info="How long one command may run before the backup fails. Large configurations can take a while. 1 to 3600 seconds." error={f.err("commandTimeout")}>
+        <NumberInput {...f.bind("commandTimeout")} icon="hourglass" min={1} max={3600} suffix="seconds" />
+      </Field>
+      {x.protocol !== "telnet" && (
+        <div style={{ gridColumn: "1 / -1" }}>
+          <Toggle
+            checked={x.legacy}
+            onChange={(b) => f.set("legacy", b)}
+            label="Allow legacy SSH algorithms"
+            description="Also offer diffie-hellman-group1-sha1, ssh-rsa and CBC ciphers. Needed for some old devices; weaker, so leave off unless logins fail with no common algorithm."
+          />
+        </div>
       )}
-      <Field label="Node pool" hint="Collectors in this pool back up the devices">
-        <input value={f.nodePool} onChange={set("nodePool")} placeholder="default" />
-      </Field>
-      <Field label="Connect timeout (s)">
-        <input value={f.connectTimeout} onChange={set("connectTimeout")} inputMode="numeric" placeholder="15" />
-      </Field>
-      <Field label="Command timeout (s)">
-        <input value={f.commandTimeout} onChange={set("commandTimeout")} inputMode="numeric" placeholder="120" />
-      </Field>
-      <Field label="Description">
-        <input value={f.description} onChange={set("description")} />
-      </Field>
-      <label className="check" title="diffie-hellman-group1-sha1, ssh-rsa and CBC ciphers, for old devices">
-        <input type="checkbox" checked={f.legacy} onChange={(e) => setF({ ...f, legacy: e.target.checked })} /> Allow legacy SSH algorithms
-      </label>
-      <div className="wide field">
-        Credential chain (tried in order until one logs in)
-        <ol className="steps" style={{ margin: "4px 0" }}>
-          {f.credentials.map((c, i) => (
-            <li key={c}>
-              {c}{" "}
-              <button type="button" className="link" disabled={i === 0} onClick={() => move(i, -1)}>
-                ↑
-              </button>{" "}
-              <button type="button" className="link" disabled={i === f.credentials.length - 1} onClick={() => move(i, 1)}>
-                ↓
-              </button>{" "}
-              <button type="button" className="link bad" onClick={() => setF({ ...f, credentials: f.credentials.filter((x) => x !== c) })}>
-                remove
+
+      <FormGroup title="Credentials" description="Tried in this order until one logs in. Secrets are managed under Administration → Credentials." />
+      <Field span={8} label="Credential chain" required info="Netrove tries each credential in turn and stops at the first that logs in. Put the one most devices accept first." error={f.err("credentials")}>
+        <div className="chain">
+          {x.credentials.length === 0 && <div className="chips-empty">No credentials in the chain yet. Add one below.</div>}
+          {x.credentials.map((c, i) => (
+            <div className="chain-item" key={c}>
+              <span className="step-no">{i + 1}</span>
+              <Icon name="key" />
+              <b>{c}</b>
+              <small>{i === 0 ? "tried first" : `tried if #${i} fails`}</small>
+              <button type="button" className="btn icon sm ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label={`Move ${c} up`} title="Move up">
+                <Icon name="arrowUp" size={14} />
               </button>
-            </li>
+              <button type="button" className="btn icon sm ghost" disabled={i === x.credentials.length - 1} onClick={() => move(i, 1)} aria-label={`Move ${c} down`} title="Move down">
+                <Icon name="arrowDown" size={14} />
+              </button>
+              <button type="button" className="btn icon sm ghost" onClick={() => f.set("credentials", x.credentials.filter((y) => y !== c))} aria-label={`Remove ${c}`} title="Remove">
+                <Icon name="x" size={14} />
+              </button>
+            </div>
           ))}
-        </ol>
-        {allCreds.length > 0 && (
-          <select value="" onChange={(e) => e.target.value && setF({ ...f, credentials: [...f.credentials, e.target.value] })} style={{ maxWidth: "20em" }}>
-            <option value="">Add a credential…</option>
-            {allCreds.map((n) => (
-              <option key={n}>{n}</option>
-            ))}
-          </select>
-        )}
-        {creds.data?.items.length === 0 && (
-          <span>
-            No credentials yet. <Link to="/admin/credentials">Add one</Link> first.
-          </span>
-        )}
-      </div>
-      <div>
-        <button className="pri" disabled={busy}>
-          {ap ? "Save" : "Add access profile"}
-        </button>
-      </div>
-    </form>
+          {unused.length > 0 && (
+            <label className="control select" style={{ maxWidth: "22em" }}>
+              <Icon name="plus" className="lead" />
+              <select value="" onChange={(e) => e.target.value && f.set("credentials", [...x.credentials, e.target.value])} aria-label="Add a credential">
+                <option value="">Add a credential…</option>
+                {unused.map((n) => (
+                  <option key={n}>{n}</option>
+                ))}
+              </select>
+              <Icon name="chevronDown" className="chev" />
+            </label>
+          )}
+          {creds.isSuccess && allCreds.length === 0 && (
+            <Notice tone="warn">
+              No credentials exist yet. <Link to="/admin/credentials">Add one under Administration → Credentials</Link> first.
+            </Notice>
+          )}
+        </div>
+      </Field>
+    </FormCard>
   );
 }
 
@@ -185,27 +357,36 @@ export function AccessProfileDetail() {
   const aps = useAccessProfiles();
   const devices = useDevices();
   const { run, busy } = useAction();
+  const [editing, setEditing] = useState(false);
+  const crumbs: [string, string][] = [["/access-profiles", "Access Profiles"]];
   if (aps.isPending) return <Loading />;
   const a = aps.data?.items.find((x) => x.metadata.name === name);
-  const crumb = (
-    <div className="crumb">
-      <Link to="/access-profiles">Access Profiles</Link> /
-    </div>
-  );
   if (!a)
     return (
       <>
-        {crumb}
-        <h1>{name}</h1>
+        <PageHeader icon="key" title={name} crumbs={crumbs} />
         <ErrorBox error={aps.error ?? new Error("This access profile does not exist.")} />
       </>
     );
   const ds = (devices.data?.items ?? []).filter((d) => (d.spec.accessProfile ?? "default") === name);
+  const admin = isAdmin(user);
   return (
     <>
-      {crumb}
-      <h1>{name}</h1>
-      <Section title="Overview" cli={`netrove describe access-profile ${name}`}>
+      <PageHeader
+        icon="key"
+        crumbs={crumbs}
+        title={name}
+        description={a.metadata.description || proto(a)}
+        actions={
+          admin && (
+            <button type="button" className="btn primary" onClick={() => setEditing(true)}>
+              <Icon name="pencil" /> Edit
+            </button>
+          )
+        }
+      />
+      {admin && editing && <APForm ap={a} existing={[]} open onDone={() => setEditing(false)} />}
+      <Section title="Overview" icon="info" cli={`netrove describe access-profile ${name}`}>
         <KV
           items={[
             ["Protocol", proto(a)],
@@ -218,39 +399,38 @@ export function AccessProfileDetail() {
           ]}
         />
       </Section>
-      <Section title="Credential chain">
+      <Section title="Credential chain" icon="key">
         {(a.spec.credentials ?? []).length === 0 ? (
-          <p className="warn">No credentials: devices using this profile cannot log in.</p>
+          <Notice tone="warn">No credentials: devices using this profile cannot log in.</Notice>
         ) : (
-          <ol className="steps">
-            {(a.spec.credentials ?? []).map((c) => (
-              <li key={c}>
-                {isAdmin(user) ? <Link to="/admin/credentials">{c}</Link> : c} <span>tried in this order; stops at the first that logs in</span>
-              </li>
+          <div className="chain">
+            {(a.spec.credentials ?? []).map((c, i) => (
+              <div className="chain-item" key={c}>
+                <span className="step-no">{i + 1}</span>
+                <Icon name="key" />
+                <b>{admin ? <Link to="/admin/credentials">{c}</Link> : c}</b>
+                <small>{i === 0 ? "tried first" : `tried if #${i} fails`}</small>
+              </div>
             ))}
-          </ol>
+          </div>
         )}
       </Section>
-      <Section title="Devices using it" extra={`${ds.length}`} open={ds.length > 0 && ds.length <= 50}>
+      <Section title="Devices using it" icon="router" extra={plural(ds.length, "device")} open={ds.length > 0 && ds.length <= 50}>
         <SimpleTable
           heads={["Device", "State", "Last success"]}
           rows={ds.map((d) => [<Link to={`/devices/${encodeURIComponent(d.metadata.name)}`}>{d.metadata.name}</Link>, <DeviceStatePill d={d} />, ago(d.status?.lastSuccessAt)])}
         />
       </Section>
-      {isAdmin(user) && (
-        <>
-          <Section title="Settings" open={false}>
-            <APForm ap={a} />
-          </Section>
-          <Section title="Delete" open={false}>
-            <ConfirmDelete
-              name={name}
-              label="Delete access profile"
-              busy={busy}
-              onDelete={() => void run(() => call(api.DELETE("/access-profiles/{name}", { params: { path: { name } } })), `Deleted ${name}`).then((ok) => ok && nav("/access-profiles"))}
-            />
-          </Section>
-        </>
+      {admin && (
+        <Section title="Danger zone" icon="trash" open={false}>
+          <p className="muted-p">An access profile can be deleted once no device uses it. {ds.length > 0 && <b className="warn">{plural(ds.length, "device")} still use it.</b>}</p>
+          <ConfirmDelete
+            name={name}
+            label="Delete access profile"
+            busy={busy || ds.length > 0}
+            onDelete={() => void run(() => call(api.DELETE("/access-profiles/{name}", { params: { path: { name } } })), `Deleted ${name}`).then((ok) => ok && nav("/access-profiles"))}
+          />
+        </Section>
       )}
     </>
   );
