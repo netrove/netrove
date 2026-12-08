@@ -35,8 +35,12 @@ var operationAccess = map[string]access{
 	"UpdateUser":     {role: auth.Viewer}, // self-service password change; the service checks the rest
 	"DeleteUser":     {role: auth.Admin},
 
-	"ListTemplates": {role: auth.Viewer},
-	"GetTemplate":   {role: auth.Viewer},
+	"ListTemplates":  {role: auth.Viewer},
+	"GetTemplate":    {role: auth.Viewer},
+	"CheckTemplate":  {role: auth.Viewer}, // stores nothing
+	"CreateTemplate": {role: auth.Admin},  // templates decide what runs on devices
+	"PutTemplate":    {role: auth.Admin},
+	"DeleteTemplate": {role: auth.Admin},
 
 	"ListDevices":  {role: auth.Viewer},
 	"GetDevice":    {role: auth.Viewer},
@@ -64,13 +68,13 @@ var operationAccess = map[string]access{
 	"CollectorRelease":    {collector: true},
 	"ListFailureClasses":  {role: auth.Viewer},
 
-	// Credentials, connection settings, schedules and outputs are admin
-	// territory; everyone may read the non-secret settings.
+	// Operators keep their own credentials and access profiles; shared ones
+	// are admin territory. The handlers check ownership (ownership.go).
 	"ListCredentials":  {role: auth.Operator},
 	"GetCredential":    {role: auth.Operator},
-	"CreateCredential": {role: auth.Admin},
-	"PutCredential":    {role: auth.Admin},
-	"DeleteCredential": {role: auth.Admin},
+	"CreateCredential": {role: auth.Operator},
+	"PutCredential":    {role: auth.Operator},
+	"DeleteCredential": {role: auth.Operator},
 
 	// Scopes decide who sees which devices, so only admins manage them.
 	"ListScopes":  {role: auth.Admin},
@@ -81,9 +85,9 @@ var operationAccess = map[string]access{
 
 	"ListAccessProfiles":  {role: auth.Viewer},
 	"GetAccessProfile":    {role: auth.Viewer},
-	"CreateAccessProfile": {role: auth.Admin},
-	"PutAccessProfile":    {role: auth.Admin},
-	"DeleteAccessProfile": {role: auth.Admin},
+	"CreateAccessProfile": {role: auth.Operator},
+	"PutAccessProfile":    {role: auth.Operator},
+	"DeleteAccessProfile": {role: auth.Operator},
 
 	"ListBackupGroups":  {role: auth.Viewer},
 	"PreviewSchedule":   {role: auth.Viewer},

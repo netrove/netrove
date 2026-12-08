@@ -467,7 +467,31 @@ export interface paths {
         /** List device templates. */
         get: operations["listTemplates"];
         put?: never;
-        post?: never;
+        /**
+         * Create a custom template from its YAML document.
+         * @description The name is read from metadata.name. Names of built-in templates are taken.
+         */
+        post: operations["createTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/template-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate a template document without saving it.
+         * @description Answers 200 whether or not the document is valid, listing every problem with its field path and YAML line. definition is present whenever the YAML could be decoded, even when it is invalid, so editors can show the structure next to its problems.
+         */
+        post: operations["checkTemplate"];
         delete?: never;
         options?: never;
         head?: never;
@@ -485,9 +509,18 @@ export interface paths {
         };
         /** Get a template and its YAML definition. */
         get: operations["getTemplate"];
-        put?: never;
+        /**
+         * Create or replace a custom template.
+         * @description Creates the template when it does not exist (201) and replaces it
+         *     otherwise (200). metadata.name in the YAML must equal the name in the
+         *     path. When resourceVersion is set, the call fails with 409 if the
+         *     template changed since that version was read. Built-in templates
+         *     cannot be replaced (422 on metadata.name).
+         */
+        put: operations["putTemplate"];
         post?: never;
-        delete?: never;
+        /** Delete a custom template. Fails with 409 while devices use it, or for a built-in one. */
+        delete: operations["deleteTemplate"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1126,6 +1159,10 @@ export interface components {
             readonly updatedAt?: string;
             /** @description Changes on every update. Send it back to detect conflicting edits. */
             resourceVersion?: string;
+            /** @description Credentials and access profiles only: the username of the user the object belongs to. Absent for shared objects, which admins manage. Only the owner can change a personal object; admins can delete it. Set when the object is created (by an operator) and never changes; ignored on input. */
+            readonly owner?: string;
+            /** @description The owning user has been deleted; an admin can delete the object. */
+            readonly ownerDeleted?: boolean;
         };
         /**
          * @description Login details for devices. Secrets are write-only: responses never
@@ -1416,13 +1453,89 @@ export interface components {
             /** @enum {string} */
             source: "builtin" | "custom";
             devices?: number;
+            /** @description Custom templates only. Changes on every update; send it back to detect conflicting edits. */
+            resourceVersion?: string;
+            /**
+             * Format: date-time
+             * @description Custom templates only.
+             */
+            updatedAt?: string;
+            /** @description Set when a stored custom template no longer validates, for example after an upgrade. Devices using it cannot be backed up until it is fixed. */
+            problem?: string;
         };
         TemplateList: {
             items: components["schemas"]["TemplateSummary"][];
+            /** @description Names of the built-in secret masking presets a maskSecrets filter can use. */
+            maskPresets: string[];
         };
         TemplateDetail: components["schemas"]["TemplateSummary"] & {
             /** @description The template definition. */
             yaml: string;
+            definition?: components["schemas"]["TemplateDocument"];
+        };
+        TemplateSource: {
+            /** @description The template document (apiVersion netrove.io/v1alpha1, kind Template), at most 64 KiB. */
+            yaml: string;
+            /** @description The version that was read, to detect conflicting edits. Ignored by the check. */
+            resourceVersion?: string;
+        };
+        TemplateCheck: {
+            valid: boolean;
+            problems: components["schemas"]["FieldError"][];
+            definition?: components["schemas"]["TemplateDocument"];
+        };
+        /** @description A template document decoded from YAML. Field meanings are in the template reference. */
+        TemplateDocument: {
+            apiVersion: string;
+            kind: string;
+            metadata: {
+                name: string;
+                description?: string;
+            };
+            spec: components["schemas"]["TemplateSpec"];
+        };
+        TemplateSpec: {
+            vendor: string;
+            platforms?: string[];
+            /** @description Regular expression (RE2) matching the device's command prompt. */
+            prompt: string;
+            enable?: {
+                when: string;
+                send: string;
+                expect?: string;
+            };
+            setup?: string[];
+            commands: components["schemas"]["TemplateCommand"][];
+            errors?: {
+                match: string;
+                class: string;
+            }[];
+            exit?: string;
+            commentPrefix?: string;
+            checks?: {
+                minBytes?: number;
+                mustMatch?: string;
+            };
+        };
+        TemplateCommand: {
+            run: string;
+            comment?: boolean;
+            filters?: components["schemas"]["TemplateFilter"][];
+        };
+        /** @description One cleaning step; exactly one field is set. */
+        TemplateFilter: {
+            dropLines?: string[];
+            dropUntil?: string;
+            dropAfter?: string;
+            replace?: {
+                pattern: string;
+                with: string;
+            };
+            maskSecrets?: {
+                /** @description A built-in set of patterns; GET /templates lists them in maskPresets. */
+                preset?: string;
+                patterns?: string[];
+            };
         };
         /**
          * @description Built-in role. viewer reads configurations and status; operator can
@@ -2692,6 +2805,56 @@ export interface operations {
             default: components["responses"]["Problem"];
         };
     };
+    createTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateSource"];
+            };
+        };
+        responses: {
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDetail"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    checkTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateSource"];
+            };
+        };
+        responses: {
+            /** @description The result of the check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateCheck"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
     getTemplate: {
         parameters: {
             query?: never;
@@ -2711,6 +2874,63 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["TemplateDetail"];
                 };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    putTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["Name"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemplateSource"];
+            };
+        };
+        responses: {
+            /** @description Replaced. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDetail"];
+                };
+            };
+            /** @description Created. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDetail"];
+                };
+            };
+            default: components["responses"]["Problem"];
+        };
+    };
+    deleteTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: components["parameters"]["Name"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Problem"];
         };

@@ -155,9 +155,15 @@ func (s *Scheduler) buildJob(ctx context.Context, r *Run) (collect.Job, string, 
 	if !dev.Ready {
 		return collect.Job{}, "the device is no longer ready: " + strings.Join(dev.Problems, "; "), nil
 	}
-	tmpl, ok := s.inv.Templates().Get(dev.Spec.Template)
-	if !ok {
+	tmpl, err := s.inv.Template(ctx, dev.Spec.Template)
+	if errors.Is(err, inventory.ErrNotFound) {
 		return collect.Job{}, fmt.Sprintf("template %q no longer exists", dev.Spec.Template), nil
+	}
+	if err != nil && tmpl != nil {
+		return collect.Job{}, err.Error(), nil // stored but invalid
+	}
+	if err != nil {
+		return collect.Job{}, "", err
 	}
 	ap, err := s.inv.GetAccessProfile(ctx, dev.Spec.AccessProfile)
 	if err != nil {
@@ -359,9 +365,13 @@ func (s *Scheduler) evaluate(ctx context.Context, r *Run, res *collect.Result) (
 	if err != nil {
 		return outcome{state: StateSkipped, message: "the device was deleted while it was being backed up"}
 	}
-	tmpl, ok := s.inv.Templates().Get(dev.Spec.Template)
-	if !ok {
-		return outcome{state: StateFailed, class: failure.Internal, message: fmt.Sprintf("template %q no longer exists", dev.Spec.Template)}
+	tmpl, err := s.inv.Template(ctx, dev.Spec.Template)
+	if err != nil {
+		msg := err.Error()
+		if errors.Is(err, inventory.ErrNotFound) {
+			msg = fmt.Sprintf("template %q no longer exists", dev.Spec.Template)
+		}
+		return outcome{state: StateFailed, class: failure.Internal, message: msg}
 	}
 	var notes []string
 	cfg, err := tmpl.Render(res.Outputs)

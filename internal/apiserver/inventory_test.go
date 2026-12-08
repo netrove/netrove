@@ -26,10 +26,11 @@ func TestInventoryAPI(t *testing.T) {
 		t.Fatalf("template junos: %d %s", r.status, r.raw)
 	}
 
-	// Credentials: admin only to write, secrets never returned.
+	// Credentials: an admin's are shared, secrets are never returned.
+	// Personal credentials are covered by TestCredentialOwnership.
 	cred := map[string]any{"metadata": map[string]any{"name": "tacacs"}, "spec": map[string]any{"username": "backup", "password": "hunter2hunter2"}}
-	if r := e.do("POST", "/credentials", op, cred); r.status != 403 {
-		t.Fatalf("operator creating a credential: %d", r.status)
+	if r := e.do("POST", "/credentials", vi, cred); r.status != 403 {
+		t.Fatalf("viewer creating a credential: %d", r.status)
 	}
 	r := e.do("POST", "/credentials", admin, cred)
 	if r.status != 201 || strings.Contains(r.raw, "hunter2") || r.body["status"].(map[string]any)["hasPassword"] != true {
@@ -130,5 +131,70 @@ func TestSchedulePreview(t *testing.T) {
 	}
 	if r := e.do("POST", "/schedule-preview", "", map[string]any{"cron": "@daily"}); r.status != 401 {
 		t.Fatalf("anonymous preview: %d", r.status)
+	}
+}
+
+func TestCustomTemplateAPI(t *testing.T) {
+	e := newEnv(t)
+	admin := e.setup()
+	if r := e.do("POST", "/users", admin, map[string]string{"username": "opal", "password": pw, "role": "operator"}); r.status != 201 {
+		t.Fatalf("create user: %d %s", r.status, r.raw)
+	}
+	operator := e.do("POST", "/login", "", map[string]string{"username": "opal", "password": pw}).body["token"].(string)
+
+	doc := "apiVersion: netrove.io/v1alpha1\nkind: Template\nmetadata:\n  name: acme-os\nspec:\n  vendor: Acme\n  prompt: '[unclosed'\n  commands:\n    - run: show config\n"
+
+	// The check lists problems with lines and still returns the structure.
+	r := e.do("POST", "/template-check", operator, map[string]any{"yaml": doc})
+	if r.status != 200 || r.body["valid"] != false || !strings.Contains(r.raw, `"field":"spec.prompt","line":7`) ||
+		r.body["definition"].(map[string]any)["spec"].(map[string]any)["vendor"] != "Acme" {
+		t.Fatalf("check invalid: %d %s", r.status, r.raw)
+	}
+	if r := e.do("POST", "/template-check", operator, map[string]any{"yaml": "kind: [\n"}); r.status != 200 || r.body["definition"] != nil || r.body["valid"] != false {
+		t.Fatalf("check undecodable: %d %s", r.status, r.raw)
+	}
+	if r := e.do("POST", "/templates", admin, map[string]any{"yaml": doc}); r.status != 422 || !strings.Contains(r.raw, "spec.prompt") {
+		t.Fatalf("create invalid: %d %s", r.status, r.raw)
+	}
+
+	doc = strings.Replace(doc, "[unclosed", `[>#]\s?$`, 1)
+	if r := e.do("POST", "/templates", operator, map[string]any{"yaml": doc}); r.status != 403 {
+		t.Fatalf("operator create: %d %s", r.status, r.raw)
+	}
+	r = e.do("POST", "/templates", admin, map[string]any{"yaml": doc})
+	if r.status != 201 || r.body["source"] != "custom" || r.body["resourceVersion"] != "1" || r.body["yaml"] != doc {
+		t.Fatalf("create: %d %s", r.status, r.raw)
+	}
+	r = e.do("PUT", "/templates/acme-os", admin, map[string]any{"yaml": strings.Replace(doc, "Acme", "Acme Corp", 1), "resourceVersion": "1"})
+	if r.status != 200 || r.body["vendor"] != "Acme Corp" || r.body["resourceVersion"] != "2" {
+		t.Fatalf("update: %d %s", r.status, r.raw)
+	}
+	if r := e.do("PUT", "/templates/acme-os", admin, map[string]any{"yaml": doc, "resourceVersion": "1"}); r.status != 409 {
+		t.Fatalf("stale update: %d %s", r.status, r.raw)
+	}
+	r = e.do("GET", "/templates/acme-os", operator, nil)
+	if r.status != 200 || r.body["definition"].(map[string]any)["metadata"].(map[string]any)["name"] != "acme-os" {
+		t.Fatalf("get: %d %s", r.status, r.raw)
+	}
+	if r := e.do("GET", "/templates", operator, nil); !strings.Contains(r.raw, `"name":"acme-os"`) || !strings.Contains(r.raw, `"gaia"`) {
+		t.Fatalf("list: %s", r.raw)
+	}
+	if r := e.do("POST", "/devices", admin, map[string]any{"metadata": map[string]any{"name": "sw1"}, "spec": map[string]any{"address": "10.0.0.9", "template": "acme-os"}}); r.status != 201 {
+		t.Fatalf("device with a custom template: %d %s", r.status, r.raw)
+	}
+	if r := e.do("DELETE", "/templates/acme-os", admin, nil); r.status != 409 {
+		t.Fatalf("delete used: %d %s", r.status, r.raw)
+	}
+	if r := e.do("DELETE", "/templates/cisco-ios", admin, nil); r.status != 409 || !strings.Contains(r.raw, "built in") {
+		t.Fatalf("delete built-in: %d %s", r.status, r.raw)
+	}
+	if r := e.do("DELETE", "/devices/sw1", admin, nil); r.status != 204 {
+		t.Fatalf("delete device: %d", r.status)
+	}
+	if r := e.do("DELETE", "/templates/acme-os", admin, nil); r.status != 204 {
+		t.Fatalf("delete: %d %s", r.status, r.raw)
+	}
+	if r := e.do("GET", "/templates/acme-os", admin, nil); r.status != 404 {
+		t.Fatalf("get deleted: %d", r.status)
 	}
 }

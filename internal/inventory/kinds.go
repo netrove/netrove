@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/netrove/netrove/internal/templates"
 	"github.com/netrove/netrove/internal/validate"
 )
 
@@ -17,6 +18,19 @@ func (s *Service) put(ctx context.Context, table string, m Meta, spec any, mode 
 	var out Meta
 	var created bool
 	err := s.db.InTx(ctx, func(tx *sql.Tx) error {
+		if owned[table] {
+			// The owner is fixed at creation. Checking inside the
+			// transaction means a caller authorized against the stored
+			// owner cannot race a change of hands.
+			var cur string
+			err := tx.QueryRowContext(ctx, s.db.Rebind("SELECT owner FROM "+table+" WHERE name = ?"), m.Name).Scan(&cur)
+			if err != nil && !errors.Is(err, sql.ErrNoRows) {
+				return err
+			}
+			if err == nil && cur != m.Owner {
+				return fmt.Errorf("%s %q %w", kindOf[table], m.Name, ErrNotOwner)
+			}
+		}
 		v := &validate.Errors{}
 		validateMeta(v, m)
 		if check != nil {
@@ -33,6 +47,12 @@ func (s *Service) put(ctx context.Context, table string, m Meta, spec any, mode 
 			if cols, err = extra(tx); err != nil {
 				return err
 			}
+		}
+		if owned[table] {
+			if cols == nil {
+				cols = map[string]any{}
+			}
+			cols["owner"] = m.Owner
 		}
 		var err error
 		out, created, err = s.write(ctx, tx, table, m, spec, cols, mode)
@@ -59,7 +79,11 @@ func (s *Service) PutAccessProfile(ctx context.Context, o Object[AccessProfileSp
 	m, created, err := s.put(ctx, tblAccessProfiles, o.Meta, o.Spec, mode, func(ctx context.Context, tx *sql.Tx, v *validate.Errors) error {
 		o.Spec.validate(v)
 		for i, c := range o.Spec.Credentials {
-			if err := s.checkRef(ctx, tx, v, fmt.Sprintf("spec.credentials[%d]", i), tblCredentials, c); err != nil {
+			field := fmt.Sprintf("spec.credentials[%d]", i)
+			if err := s.checkRef(ctx, tx, v, field, tblCredentials, c); err != nil {
+				return err
+			}
+			if err := s.checkCredentialOwner(ctx, tx, v, field, c, o.Meta.Owner); err != nil {
 				return err
 			}
 		}
@@ -144,7 +168,13 @@ func (s *Service) PutOutputGroup(ctx context.Context, o Object[OutputGroupSpec],
 		o.Spec.validate(v)
 		for i, t := range o.Spec.Targets {
 			if t.Git != nil && t.Git.RemoteCredential != "" {
-				if err := s.checkRef(ctx, tx, v, fmt.Sprintf("spec.targets[%d].git.remoteCredential", i), tblCredentials, t.Git.RemoteCredential); err != nil {
+				field := fmt.Sprintf("spec.targets[%d].git.remoteCredential", i)
+				if err := s.checkRef(ctx, tx, v, field, tblCredentials, t.Git.RemoteCredential); err != nil {
+					return err
+				}
+				// Output groups are shared, so they may only use shared
+				// credentials.
+				if err := s.checkCredentialOwner(ctx, tx, v, field, t.Git.RemoteCredential, ""); err != nil {
 					return err
 				}
 			}
@@ -166,6 +196,31 @@ func (s *Service) OutputGroupDeviceCounts(ctx context.Context) (map[string]int, 
 }
 
 // --- Credentials ---
+
+// checkCredentialOwner requires credential name to belong to owner: a
+// personal access profile may only list its owner's credentials and a
+// shared one only shared credentials. Otherwise anyone able to point a
+// device at a host they control could have Netrove send them another
+// user's password.
+func (s *Service) checkCredentialOwner(ctx context.Context, q queryer, v *validate.Errors, field, name, owner string) error {
+	var got string
+	err := q.QueryRowContext(ctx, s.db.Rebind("SELECT owner FROM credentials WHERE name = ?"), name).Scan(&got)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil // reported by checkRef
+	}
+	if err != nil || got == owner {
+		return err
+	}
+	switch {
+	case owner == "":
+		v.Add(field, "credential %q is someone's personal credential; shared objects can only use shared credentials", name)
+	case got == "":
+		v.Add(field, "credential %q is shared; a personal access profile can only use your own credentials, so create one of your own", name)
+	default:
+		v.Add(field, "credential %q belongs to another user; you can only use your own credentials", name)
+	}
+	return nil
+}
 
 var secretFields = []string{"password", "privateKey", "privateKeyPassphrase", "enablePassword"}
 
@@ -413,11 +468,21 @@ func joinAnd(parts []string) string {
 // profile once.
 func (s *Service) withStatus(ctx context.Context, objs []Object[DeviceSpec]) ([]Device, error) {
 	profiles := map[string]*Object[AccessProfileSpec]{}
+	all, err := s.ListTemplates(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tmpls := make(map[string]*templates.Template, len(all))
+	for _, t := range all {
+		tmpls[t.Name()] = t
+	}
 	out := make([]Device, 0, len(objs))
 	for _, o := range objs {
 		d := Device{Object: o, Problems: []string{}}
-		if _, ok := s.templates.Get(o.Spec.Template); !ok {
-			d.Problems = append(d.Problems, fmt.Sprintf("template %q does not exist; pick one of: %s", o.Spec.Template, choices(s.templates.Names())))
+		if t, ok := tmpls[o.Spec.Template]; !ok {
+			d.Problems = append(d.Problems, fmt.Sprintf("template %q does not exist; pick one of: %s", o.Spec.Template, choices(templateNames(all))))
+		} else if !t.Valid() {
+			d.Problems = append(d.Problems, fmt.Sprintf("template %q is invalid; fix it on the Templates page or with 'netrove apply -f': %s", t.Name(), t.Problem))
 		}
 		ap, seen := profiles[o.Spec.AccessProfile]
 		if !seen {
@@ -448,8 +513,16 @@ func (s *Service) PutDevice(ctx context.Context, o Object[DeviceSpec], mode Writ
 	m, created, err := s.put(ctx, tblDevices, o.Meta, o.Spec, mode, func(ctx context.Context, tx *sql.Tx, v *validate.Errors) error {
 		o.Spec.validate(v)
 		if o.Spec.Template != "" {
-			if _, ok := s.templates.Get(o.Spec.Template); !ok {
-				v.Add("spec.template", "template %q does not exist; pick one of: %s", o.Spec.Template, choices(s.templates.Names()))
+			ok, err := s.templateExists(ctx, tx, o.Spec.Template)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				all, err := s.ListTemplates(ctx)
+				if err != nil {
+					return err
+				}
+				v.Add("spec.template", "template %q does not exist; pick one of: %s", o.Spec.Template, choices(templateNames(all)))
 			}
 		}
 		for _, r := range []struct{ field, table, name string }{

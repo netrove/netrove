@@ -510,7 +510,7 @@ func TestConcurrencyPoolsAndNotReady(t *testing.T) {
 // okResult returns a collector that reports the cisco-ios test config.
 func okResult(t *testing.T, e *env) func(context.Context, collect.Job) *collect.Result {
 	t.Helper()
-	tpl, _ := e.inv.Templates().Get("cisco-ios")
+	tpl, _ := e.inv.Builtins().Get("cisco-ios")
 	raw, err := os.ReadFile("../templates/testdata/cisco-ios.raw.txt")
 	if err != nil {
 		t.Fatal(err)

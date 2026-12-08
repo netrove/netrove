@@ -24,3 +24,21 @@ export function canOperate(u: User): boolean {
 export function isAdmin(u: User): boolean {
   return u.role === "admin";
 }
+
+/**
+ * Credentials and access profiles are personal (metadata.owner is the
+ * owner's username) or shared (no owner, managed by admins). Only the
+ * owner changes a personal one; its owner or an admin may delete it.
+ */
+export function mayChange(u: User, owner: string | undefined): boolean {
+  return owner ? owner === u.username : isAdmin(u);
+}
+
+export function mayDelete(u: User, owner: string | undefined): boolean {
+  return mayChange(u, owner) || isAdmin(u);
+}
+
+/** Whether a credential may be listed in an access profile with this owner. */
+export function sameOwner(a: string | undefined, b: string | undefined): boolean {
+  return (a ?? "") === (b ?? "");
+}

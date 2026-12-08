@@ -18,7 +18,7 @@ func (e *env) complete(config string) {
 	if err != nil || len(leases) != 1 {
 		e.t.Fatalf("claim: %d %v", len(leases), err)
 	}
-	tpl, _ := e.inv.Templates().Get("cisco-ios")
+	tpl, _ := e.inv.Builtins().Get("cisco-ios")
 	outs := make([]string, len(tpl.Spec.Commands))
 	for i, c := range tpl.Spec.Commands {
 		if strings.Contains(c.Run, "running-config") {

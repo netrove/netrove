@@ -23,7 +23,8 @@ import (
 type column struct {
 	header, path string
 	wide         bool
-	time         bool // an RFC 3339 time, shown in local time
+	time         bool   // an RFC 3339 time, shown in local time
+	missing      string // shown when the value is absent
 }
 
 // resource describes an inventory resource for the generic commands.
@@ -47,7 +48,8 @@ var resources = []resource{
 		{header: "PROBLEMS", path: "status.problems", wide: true},
 	}},
 	{plural: "access-profiles", singular: "access-profile", aliases: []string{"ap"}, kind: "AccessProfile", path: "/access-profiles", columns: []column{
-		{header: "NAME", path: "metadata.name"}, {header: "PROTOCOL", path: "spec.protocol"}, {header: "PORT", path: "spec.port"},
+		{header: "NAME", path: "metadata.name"}, {header: "OWNER", path: "metadata.owner", missing: "(shared)"},
+		{header: "PROTOCOL", path: "spec.protocol"}, {header: "PORT", path: "spec.port"},
 		{header: "TELNET PORT", path: "spec.telnetPort", wide: true},
 		{header: "CREDENTIALS", path: "spec.credentials"}, {header: "NODE POOL", path: "spec.nodePool", wide: true},
 		{header: "LEGACY ALGORITHMS", path: "spec.legacyAlgorithms", wide: true}, {header: "DEVICES", path: "status.devices"},
@@ -65,10 +67,11 @@ var resources = []resource{
 		{header: "OUTPUT GROUPS", path: "spec.outputGroups"}, {header: "DEVICES", path: "status.devices"}, {header: "USERS", path: "status.users"},
 	}},
 	{plural: "credentials", singular: "credential", aliases: []string{"cred"}, kind: "Credential", path: "/credentials", columns: []column{
-		{header: "NAME", path: "metadata.name"}, {header: "USERNAME", path: "spec.username"}, {header: "PASSWORD", path: "status.hasPassword"},
+		{header: "NAME", path: "metadata.name"}, {header: "OWNER", path: "metadata.owner", missing: "(shared)"},
+		{header: "USERNAME", path: "spec.username"}, {header: "PASSWORD", path: "status.hasPassword"},
 		{header: "KEY", path: "status.hasPrivateKey"}, {header: "ENABLE", path: "status.hasEnablePassword"}, {header: "USED BY", path: "status.usedBy"},
 	}},
-	{plural: "templates", singular: "template", path: "/templates", columns: []column{
+	{plural: "templates", singular: "template", aliases: []string{"tpl"}, kind: "Template", path: "/templates", columns: []column{
 		{header: "NAME", path: "name"}, {header: "VENDOR", path: "vendor"}, {header: "PLATFORMS", path: "platforms"},
 		{header: "SOURCE", path: "source"}, {header: "DEVICES", path: "devices"}, {header: "DESCRIPTION", path: "description", wide: true},
 	}},
@@ -196,9 +199,12 @@ func printTable(w io.Writer, res resource, items []any, wide bool) error {
 		for _, c := range res.columns {
 			if !c.wide || wide {
 				v := lookup(it, c.path)
-				if c.time && v != nil {
+				switch {
+				case c.time && v != nil:
 					cells = append(cells, shortTime(v))
-				} else {
+				case v == nil && c.missing != "":
+					cells = append(cells, c.missing)
+				default:
 					cells = append(cells, cell(v))
 				}
 			}
@@ -321,7 +327,7 @@ func applyCmd() *Command {
 				return err
 			}
 			// Apply in dependency order so references resolve.
-			order := map[string]int{"Credential": 0, "AccessProfile": 1, "BackupGroup": 2, "OutputGroup": 3, "Scope": 4, "Device": 5}
+			order := map[string]int{"Credential": 0, "AccessProfile": 1, "BackupGroup": 2, "OutputGroup": 3, "Template": 4, "Scope": 5, "Device": 6}
 			sort.SliceStable(docs, func(i, j int) bool { return order[docs[i].kind] < order[docs[j].kind] })
 			failed := 0
 			for _, d := range docs {
@@ -436,6 +442,15 @@ func parseDocuments(data []byte, source string) ([]document, error) {
 		if err != nil {
 			return nil, err
 		}
+		if d.kind == "Template" {
+			// The API takes a template as its YAML document; send it as
+			// written, comments included.
+			b, err := yaml.Marshal(&node)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", where, err)
+			}
+			d.body = map[string]any{"yaml": string(b)}
+		}
 		out = append(out, d)
 	}
 }
@@ -443,7 +458,7 @@ func parseDocuments(data []byte, source string) ([]document, error) {
 func toDocument(m map[string]any, where string) (document, error) {
 	kind, _ := m["kind"].(string)
 	if _, ok := resourceForKind(kind); !ok {
-		return document{}, fmt.Errorf("%s: kind %q is not one of Credential, AccessProfile, BackupGroup, OutputGroup, Device", where, kind)
+		return document{}, fmt.Errorf("%s: kind %q is not one of Credential, AccessProfile, BackupGroup, OutputGroup, Template, Scope, Device", where, kind)
 	}
 	name, _ := lookup(m, "metadata.name").(string)
 	if name == "" {

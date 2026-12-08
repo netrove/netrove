@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { NavLink, useParams } from "react-router";
 import { api, call, type Role, type S, type User } from "../api/client";
-import { useAction, useCredentials, useDevices, useOutputGroups, useScopes, useTokens, useUsers, useVersion } from "../lib/queries";
+import { useAction, useDevices, useOutputGroups, useScopes, useTokens, useUsers, useVersion } from "../lib/queries";
 import { isAdmin, useSession } from "../lib/session";
 import { loadTheme, saveTheme, type Theme } from "../lib/theme";
 import { ago, labelText, stamp } from "../lib/format";
@@ -9,12 +9,11 @@ import * as v from "../lib/validate";
 import { DataTable } from "../components/DataTable";
 import { ConfirmDelete, Dialog, Empty, ErrorBox, FormCard, KV, Loading, Menu, Notice, PageHeader, Pill, Secret, Section, useConfirm, type MenuItem } from "../components/ui";
 import { Icon, type IconName } from "../components/icons";
-import { ChipPicker, CreatableSelect, Field, FormErrors, FormGroup, LabelsEditor, PasswordInput, RadioCards, SelectInput, TextArea, TextInput, useForm, type Form } from "../components/forms";
+import { ChipPicker, CreatableSelect, Field, FormErrors, FormGroup, LabelsEditor, PasswordInput, RadioCards, SelectInput, TextInput, useForm, type Form } from "../components/forms";
 
 const ADMIN_PAGES: [string, string, IconName][] = [
   ["users", "Users", "users"],
   ["scopes", "Scopes", "shield"],
-  ["credentials", "Credentials", "key"],
 ];
 const USER_PAGES: [string, string, IconName][] = [
   ["account", "My account", "user"],
@@ -30,7 +29,6 @@ export function Admin() {
   const pages: Record<string, ReactNode> = {
     users: admin ? <Users /> : null,
     scopes: admin ? <Scopes /> : null,
-    credentials: admin ? <Credentials /> : null,
     account: <Account />,
     tokens: <Tokens />,
     appearance: <Appearance />,
@@ -38,7 +36,7 @@ export function Admin() {
   };
   return (
     <>
-      <PageHeader icon="settings" title="Administration" description="Users and what they may see, device credentials, your own account and API tokens." />
+      <PageHeader icon="settings" title="Administration" description="Users and what they may see, your own account and API tokens." />
       <div className="settings">
         <nav className="subnav" aria-label="Administration pages">
           {admin && <span>Organization</span>}
@@ -559,254 +557,6 @@ function ScopeForm(props: { scope?: S["Scope"]; existing: string[]; open: boolea
       <Field span={12} label="Allowed output groups" info="Devices in this scope may only use these output groups (for example a separate git repository per team). None picked allows any." hint="None picked allows any output group.">
         <ChipPicker options={(outputs.data?.items ?? []).map((o) => o.metadata.name)} value={x.outputGroups} onChange={(o) => f.set("outputGroups", o)} />
       </Field>
-    </FormCard>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Credentials                                                         */
-/* ------------------------------------------------------------------ */
-
-function Credentials() {
-  const creds = useCredentials();
-  const { run, busy } = useAction();
-  const [form, setForm] = useState<{ open: boolean; cred?: S["Credential"] }>({ open: false });
-  const [deleting, setDeleting] = useState<string | null>(null);
-  const formRef = useRef<HTMLDivElement>(null);
-  const openForm = (cred?: S["Credential"]) => {
-    setForm({ open: true, cred });
-    window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
-  };
-  const yes = (b: boolean) => (b ? <Icon name="check" className="ok" /> : <span className="mute">—</span>);
-  return (
-    <>
-      <div className="split" style={{ justifyContent: "space-between", marginBottom: 14 }}>
-        <div>
-          <h2 style={{ margin: 0 }}>Credentials</h2>
-          <p className="muted-p" style={{ margin: "4px 0 0" }}>
-            Login details for devices, encrypted at rest. Secrets are write-only: Netrove never shows them again.
-          </p>
-        </div>
-        <button type="button" className="btn primary" onClick={() => openForm()}>
-          <Icon name="plus" /> Add Credential
-        </button>
-      </div>
-      <ErrorBox error={creds.error} />
-      {creds.isPending ? (
-        <Loading what="credentials" />
-      ) : (
-        <DataTable
-          id="credentials"
-          noun="credential"
-          rows={creds.data?.items ?? []}
-          rowKey={(c) => c.metadata.name}
-          activeKey={form.open ? form.cred?.metadata.name : undefined}
-          empty={<Empty icon="key" title="No credentials yet">Add one, then list it in an access profile.</Empty>}
-          columns={[
-            {
-              key: "name",
-              label: "Credential",
-              value: (c) => c.metadata.name,
-              render: (c) => (
-                <>
-                  <b>{c.metadata.name}</b>
-                  {c.metadata.description && <span className="cell-sub">{c.metadata.description}</span>}
-                </>
-              ),
-            },
-            { key: "user", label: "Username", value: (c) => c.spec.username ?? "—" },
-            { key: "pw", label: "Password", value: (c) => (c.status?.hasPassword ? 1 : 0), render: (c) => yes(!!c.status?.hasPassword) },
-            { key: "key", label: "SSH key", value: (c) => (c.status?.hasPrivateKey ? 1 : 0), render: (c) => yes(!!c.status?.hasPrivateKey) },
-            { key: "enable", label: "Enable", value: (c) => (c.status?.hasEnablePassword ? 1 : 0), render: (c) => yes(!!c.status?.hasEnablePassword) },
-            { key: "used", label: "Used by", value: (c) => (c.status?.usedBy ?? []).join(", ") || "—" },
-          ]}
-          actions={(c) => (
-            <>
-              <button type="button" className="btn icon" onClick={() => openForm(c)} title={`Edit ${c.metadata.name}`} aria-label={`Edit ${c.metadata.name}`}>
-                <Icon name="pencil" />
-              </button>
-              <Menu
-                items={[{ label: "Delete…", icon: "trash", danger: true, disabled: (c.status?.usedBy ?? []).length > 0, onClick: () => setDeleting(c.metadata.name) }]}
-                label={`More actions for ${c.metadata.name}`}
-              />
-            </>
-          )}
-        />
-      )}
-      <div ref={formRef}>
-        <CredentialForm
-          key={form.cred?.metadata.name ?? "new"}
-          cred={form.cred}
-          existing={(creds.data?.items ?? []).map((c) => c.metadata.name)}
-          open={form.open}
-          onToggle={(open) => setForm(open ? { open, cred: form.cred } : { open: false })}
-          onDone={() => setForm({ open: false })}
-        />
-      </div>
-      {deleting && (
-        <ConfirmDelete
-          hideButton
-          open
-          onOpenChange={(o) => !o && setDeleting(null)}
-          name={deleting}
-          label="Delete credential"
-          busy={busy}
-          consequence="The secrets are erased. A credential can only be deleted once no access profile lists it."
-          onDelete={() => void run(() => call(api.DELETE("/credentials/{name}", { params: { path: { name: deleting } } })), `Deleted ${deleting}`)}
-        />
-      )}
-    </>
-  );
-}
-
-type Auth = "password" | "key" | "both";
-
-function CredentialForm(props: { cred?: S["Credential"]; existing: string[]; open: boolean; onToggle: (o: boolean) => void; onDone: () => void }) {
-  const { cred } = props;
-  const { run, busy } = useAction();
-  const fileRef = useRef<HTMLInputElement>(null);
-  const had = { password: !!cred?.status?.hasPassword, key: !!cred?.status?.hasPrivateKey };
-  type V = { name: string; description: string; username: string; auth: Auth; password: string; privateKey: string; privateKeyPassphrase: string; enablePassword: string };
-  const f = useForm<V>(
-    () => ({
-      name: cred?.metadata.name ?? "",
-      description: cred?.metadata.description ?? "",
-      username: cred?.spec.username ?? "",
-      auth: had.key && had.password ? "both" : had.key ? "key" : "password",
-      password: "",
-      privateKey: "",
-      privateKeyPassphrase: "",
-      enablePassword: "",
-    }),
-    (x) => {
-      const wantPw = x.auth !== "key";
-      const wantKey = x.auth !== "password";
-      return {
-        name: cred ? undefined : v.check(x.name, v.name, (n) => (props.existing.includes(n) ? `A credential named ${n} already exists.` : undefined)),
-        username: v.maxLen(200)(x.username) ?? (x.username.trim() === "" && x.auth !== "password" ? "SSH key logins need a username." : undefined),
-        password: wantPw && x.password === "" && !had.password ? "Enter the password." : undefined,
-        privateKey: wantKey ? (x.privateKey === "" && !had.key ? "Paste the private key or load it from a file." : v.privateKey(x.privateKey)) : undefined,
-        description: v.maxLen(1000)(x.description),
-      };
-    },
-  );
-  const x = f.values;
-  const submit = f.onSubmit((x) => {
-    // Omitted secrets are kept when replacing a credential; an empty string removes one.
-    const spec: S["Credential"]["spec"] = { username: x.username.trim() };
-    if (x.auth !== "key" && x.password) spec.password = x.password;
-    if (x.auth === "key" && cred && had.password) spec.password = "";
-    if (x.auth !== "password" && x.privateKey) spec.privateKey = x.privateKey.trim() + "\n";
-    if (x.auth !== "password" && x.privateKeyPassphrase) spec.privateKeyPassphrase = x.privateKeyPassphrase;
-    if (x.auth === "password" && cred && had.key) spec.privateKey = "";
-    if (x.enablePassword) spec.enablePassword = x.enablePassword;
-    const body: S["Credential"] = { metadata: { name: x.name, description: x.description || undefined, resourceVersion: cred?.metadata.resourceVersion }, spec };
-    const onError = (e: unknown) =>
-      f.serverError(e, {
-        "metadata.name": "name",
-        "metadata.description": "description",
-        "spec.username": "username",
-        "spec.password": "password",
-        "spec.privateKey": "privateKey",
-        "spec.privateKeyPassphrase": "privateKeyPassphrase",
-        "spec.enablePassword": "enablePassword",
-      });
-    const p = cred
-      ? run(() => call(api.PUT("/credentials/{name}", { params: { path: { name: x.name } }, body })), `Saved ${x.name}`, undefined, onError)
-      : run(() => call(api.POST("/credentials", { body })), `Added ${x.name}`, `netrove create credential ${x.name} --username ${x.username}`, onError);
-    void p.then((ok) => ok && props.onDone());
-  });
-  const keep = (has: boolean) => (cred && has ? "Leave empty to keep the stored one." : undefined);
-  return (
-    <FormCard
-      icon={cred ? "pencil" : "plus"}
-      title={cred ? `Edit credential ${cred.metadata.name}` : "Add a Credential"}
-      open={props.open}
-      onToggle={props.onToggle}
-      onSubmit={submit}
-      onCancel={props.onDone}
-      submitLabel={cred ? "Save changes" : "Add Credential"}
-      busy={busy}
-      formRef={f.formRef}
-      problems={f.problems}
-      showProblems={f.submitted}
-    >
-      <FormErrors items={f.serverOther} />
-      <Field label="Name" required info="Access profiles list credentials by this name. It cannot be changed later." hint={cred ? "The name cannot be changed." : "Lowercase letters, digits, '.', '_' or '-'."} error={f.err("name")}>
-        <TextInput {...f.bind("name")} icon="tag" placeholder="e.g. tacacs" disabled={!!cred} autoFocus={!cred} maxLength={63} />
-      </Field>
-      <Field
-        label="Username"
-        required={x.auth !== "password"}
-        info="The username Netrove logs in with. Leave it empty only for Telnet devices that ask for a password alone."
-        hint={x.auth === "password" ? "Empty only for password-only Telnet devices." : undefined}
-        error={f.err("username")}
-      >
-        <TextInput {...f.bind("username")} icon="user" placeholder="e.g. backup" autoComplete="off" />
-      </Field>
-      <Field span={6} label="Description" info="Optional. Shown under the name in the list." error={f.err("description")}>
-        <TextInput {...f.bind("description")} icon="file" placeholder="Optional description…" maxLength={1000} />
-      </Field>
-      <Field span={12} label="Log in with" required info="How the device checks the login. With both, Netrove offers the key first and the password if the key is refused.">
-        <RadioCards<Auth>
-          value={x.auth}
-          onChange={(a) => f.set("auth", a)}
-          options={[
-            { value: "password", label: "Password", icon: "lock", description: "Works over SSH and Telnet." },
-            { value: "key", label: "SSH private key", icon: "key", description: "SSH only. More secure than a shared password." },
-            { value: "both", label: "Key, then password", icon: "layers", description: "Tries the key first, then the password." },
-          ]}
-        />
-      </Field>
-      {x.auth !== "key" && (
-        <Field span={6} label="Password" required={!had.password} info="Stored encrypted and never shown again." hint={keep(had.password)} error={f.err("password")}>
-          <PasswordInput {...f.bind("password")} placeholder={cred && had.password ? "•••••••• (stored)" : undefined} />
-        </Field>
-      )}
-      <Field
-        span={6}
-        label="Enable password"
-        info="Optional. For devices that need 'enable' to reach privileged mode, such as Cisco IOS. Empty when the login is already privileged."
-        hint={keep(!!cred?.status?.hasEnablePassword) ?? "Optional."}
-        error={f.err("enablePassword")}
-      >
-        <PasswordInput {...f.bind("enablePassword")} placeholder={cred?.status?.hasEnablePassword ? "•••••••• (stored)" : undefined} />
-      </Field>
-      {x.auth !== "password" && (
-        <>
-          <Field
-            span={12}
-            label="SSH private key"
-            required={!had.key}
-            info="The private key in OpenSSH or PEM format, from -----BEGIN to -----END. Stored encrypted and never shown again."
-            hint={keep(had.key)}
-            error={f.err("privateKey")}
-          >
-            <div style={{ display: "grid", gap: 8 }}>
-              <TextArea {...f.bind("privateKey")} icon="key" mono rows={5} placeholder={cred && had.key ? "(stored — paste a new key to replace it)" : "-----BEGIN OPENSSH PRIVATE KEY-----\n…\n-----END OPENSSH PRIVATE KEY-----"} />
-              <div className="split">
-                <button type="button" className="btn sm" onClick={() => fileRef.current?.click()}>
-                  <Icon name="upload" size={14} /> Load from file…
-                </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  hidden
-                  onChange={(e) => {
-                    const file = e.target.files?.[0];
-                    if (file) void file.text().then((t) => f.set("privateKey", t.trim()));
-                    e.target.value = "";
-                  }}
-                />
-                <span className="mute">The file is read in your browser and sent only when you save.</span>
-              </div>
-            </div>
-          </Field>
-          <Field span={6} label="Key passphrase" info="Only if the private key is encrypted with a passphrase." hint={keep(had.key) ?? "Optional."} error={f.err("privateKeyPassphrase")}>
-            <PasswordInput {...f.bind("privateKeyPassphrase")} />
-          </Field>
-        </>
-      )}
     </FormCard>
   );
 }

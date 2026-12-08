@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"regexp"
+	"sort"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -19,9 +21,30 @@ var nameRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 // "line 7: field promt not found in type templates.Spec".
 var yamlLineErr = regexp.MustCompile(`^\s*line (\d+): (.*)$`)
 
+// MaxSize is the largest template document accepted, in bytes.
+const MaxSize = 64 << 10
+
 // Parse decodes and validates a template. Errors are *validate.Errors
 // carrying field paths and YAML line numbers.
 func Parse(raw []byte, source string) (*Template, error) {
+	t, err := Check(raw, source)
+	if err != nil {
+		return nil, err
+	}
+	return t, nil
+}
+
+// Check decodes and validates a template like Parse, but also returns the
+// decoded template when only validation failed (for example a broken
+// regular expression), so editors can show the document next to its
+// problems. The template is nil when the document could not be decoded.
+// A template returned together with an error cannot be rendered.
+func Check(raw []byte, source string) (*Template, error) {
+	if len(raw) > MaxSize {
+		v := &validate.Errors{}
+		v.Add("(document)", "is %d bytes; templates are limited to %d KiB", len(raw), MaxSize>>10)
+		return nil, v
+	}
 	var doc yaml.Node
 	if err := yaml.Unmarshal(raw, &doc); err != nil {
 		return nil, yamlError(err)
@@ -30,6 +53,11 @@ func Parse(raw []byte, source string) (*Template, error) {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true) // a misspelled field is an error, not silently ignored
 	if err := dec.Decode(&t); err != nil {
+		if errors.Is(err, io.EOF) {
+			v := &validate.Errors{}
+			v.Add("(document)", "is empty; start with apiVersion: %s and kind: Template", APIVersion)
+			return nil, v
+		}
 		return nil, yamlError(err)
 	}
 	t.Source, t.Raw = source, string(raw)
@@ -38,10 +66,13 @@ func Parse(raw []byte, source string) (*Template, error) {
 		if errors.As(err, &v) {
 			v.AddLines(&doc)
 		}
-		return nil, err
+		return &t, err
 	}
 	return &t, nil
 }
+
+// Valid reports whether the template passed validation and can be used.
+func (t *Template) Valid() bool { return t.compiled != nil }
 
 func yamlError(err error) error {
 	v := &validate.Errors{}
@@ -218,5 +249,15 @@ func classList() string {
 }
 
 func presetList() string {
-	return "cisco, junos, asa"
+	return strings.Join(MaskPresets(), ", ")
+}
+
+// MaskPresets returns the names of the built-in secret masking presets.
+func MaskPresets() []string {
+	out := make([]string, 0, len(secretPresets))
+	for k := range secretPresets {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

@@ -301,7 +301,11 @@ function DeviceForm(props: {
   const ogroups = useOutputGroups();
   const { run, busy } = useAction();
   const names = (l?: { items: { metadata: { name: string } }[] }) => (l?.items ?? []).map((x) => x.metadata.name);
-  const profileNames = names(profiles.data);
+  // Others' personal profiles cannot be picked (the server refuses), but a device keeps the one it has.
+  const { user: me } = useSession();
+  const profileNames = (profiles.data?.items ?? [])
+    .filter((p) => !p.metadata.owner || p.metadata.owner === me.username || p.metadata.name === device?.spec.accessProfile)
+    .map((p) => p.metadata.name);
   const bgNames = names(bgroups.data);
   const ogNames = names(ogroups.data);
   const pick = (want: string, have: string[]) => (have.length === 0 || have.includes(want) ? want : have[0]);

@@ -54,6 +54,10 @@ func toProblem(err error) problem {
 		return problem{status: http.StatusConflict, title: "In use", detail: err.Error()}
 	}
 	switch {
+	case errors.Is(err, inventory.ErrNotOwner):
+		return problem{status: http.StatusForbidden, title: "Not yours", detail: err.Error()}
+	case errors.Is(err, inventory.ErrReadOnly):
+		return problem{status: http.StatusConflict, title: "Built-in template", detail: err.Error()}
 	case errors.Is(err, inventory.ErrConflict):
 		return problem{status: http.StatusConflict, title: "Conflict", detail: err.Error()}
 	case errors.Is(err, errAuthRequired), errors.Is(err, auth.ErrUnauthenticated):

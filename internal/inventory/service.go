@@ -21,7 +21,12 @@ var (
 	ErrNotFound = store.ErrNotFound
 	ErrExists   = errors.New("already exists")
 	ErrConflict = errors.New("was changed by someone else since you read it; read it again and reapply your change")
+	// ErrNotOwner is returned when a write would change an object's owner.
+	ErrNotOwner = errors.New("belongs to another user; only its owner can change it")
 )
+
+// owned lists the tables whose rows have an owner column.
+var owned = map[string]bool{tblCredentials: true, tblAccessProfiles: true}
 
 // InUseError is returned when deleting an object that others still use.
 type InUseError struct {
@@ -42,7 +47,8 @@ func (e *InUseError) Error() string {
 type Service struct {
 	db        *store.DB
 	box       *secrets.Box
-	templates *templates.Registry
+	templates *templates.Registry // built-in templates
+	tcache    templateCache
 	now       func() time.Time
 }
 
@@ -51,8 +57,9 @@ func NewService(db *store.DB, box *secrets.Box, reg *templates.Registry) *Servic
 	return &Service{db: db, box: box, templates: reg, now: time.Now}
 }
 
-// Templates returns the template registry.
-func (s *Service) Templates() *templates.Registry { return s.templates }
+// Builtins returns the built-in templates. Use Template and ListTemplates
+// to include custom ones.
+func (s *Service) Builtins() *templates.Registry { return s.templates }
 
 const (
 	tblCredentials    = "credentials"
@@ -68,6 +75,7 @@ var kindOf = map[string]string{
 	tblBackupGroups:   "backup group",
 	tblOutputGroups:   "output group",
 	tblDevices:        "device",
+	tblTemplates:      "template",
 	tblScopes:         "scope",
 }
 
@@ -99,8 +107,21 @@ func scanMeta(sc interface{ Scan(...any) error }, extra ...any) (Meta, string, e
 	return m, spec, nil
 }
 
+func colsFor(table string) string {
+	if owned[table] {
+		return metaCols + ", owner"
+	}
+	return metaCols
+}
+
 func getObject[S any](ctx context.Context, s *Service, q queryer, table, name string) (Object[S], error) {
-	m, spec, err := scanMeta(q.QueryRowContext(ctx, s.db.Rebind("SELECT "+metaCols+" FROM "+table+" WHERE name = ?"), name))
+	var owner string
+	var extra []any
+	if owned[table] {
+		extra = append(extra, &owner)
+	}
+	m, spec, err := scanMeta(q.QueryRowContext(ctx, s.db.Rebind("SELECT "+colsFor(table)+" FROM "+table+" WHERE name = ?"), name), extra...)
+	m.Owner = owner
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			return Object[S]{}, fmt.Errorf("%s %q: %w", kindOf[table], name, ErrNotFound)
@@ -113,7 +134,7 @@ func getObject[S any](ctx context.Context, s *Service, q queryer, table, name st
 }
 
 func listObjects[S any](ctx context.Context, s *Service, table, where string, args ...any) ([]Object[S], error) {
-	q := "SELECT " + metaCols + " FROM " + table
+	q := "SELECT " + colsFor(table) + " FROM " + table
 	if where != "" {
 		q += " WHERE " + where
 	}
@@ -124,10 +145,16 @@ func listObjects[S any](ctx context.Context, s *Service, table, where string, ar
 	defer rows.Close()
 	out := []Object[S]{}
 	for rows.Next() {
-		m, spec, err := scanMeta(rows)
+		var owner string
+		var extra []any
+		if owned[table] {
+			extra = append(extra, &owner)
+		}
+		m, spec, err := scanMeta(rows, extra...)
 		if err != nil {
 			return nil, err
 		}
+		m.Owner = owner
 		o := Object[S]{Meta: m}
 		if err := json.Unmarshal([]byte(spec), &o.Spec); err != nil {
 			return nil, fmt.Errorf("%s %q has an unreadable spec: %w", kindOf[table], m.Name, err)

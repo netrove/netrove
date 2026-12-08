@@ -12,6 +12,7 @@ import (
 	"github.com/netrove/netrove/internal/apigen"
 	"github.com/netrove/netrove/internal/inventory"
 	"github.com/netrove/netrove/internal/templates"
+	"github.com/netrove/netrove/internal/validate"
 )
 
 func ptr[T any](v T) *T { return &v }
@@ -69,9 +70,13 @@ func (s *Server) ListAccessProfiles(ctx context.Context, _ apigen.ListAccessProf
 	if err != nil {
 		return nil, err
 	}
+	ow, err := s.owners(ctx)
+	if err != nil {
+		return nil, err
+	}
 	items := make([]apigen.AccessProfile, 0, len(objs))
 	for _, o := range objs {
-		items = append(items, toAccessProfile(o, counts[o.Meta.Name]))
+		items = append(items, toAccessProfile(o, counts[o.Meta.Name], ow))
 	}
 	return apigen.ListAccessProfiles200JSONResponse{Items: items}, nil
 }
@@ -86,7 +91,11 @@ func (s *Server) GetAccessProfile(ctx context.Context, r apigen.GetAccessProfile
 	if err != nil {
 		return nil, err
 	}
-	return apigen.GetAccessProfile200JSONResponse(toAccessProfile(o, counts[o.Meta.Name])), nil
+	ow, err := s.owners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetAccessProfile200JSONResponse(toAccessProfile(o, counts[o.Meta.Name], ow)), nil
 }
 
 func (s *Server) saveAccessProfile(ctx context.Context, body *apigen.AccessProfile, name string, mode inventory.WriteMode) (apigen.AccessProfile, bool, error) {
@@ -102,6 +111,13 @@ func (s *Server) saveAccessProfile(ctx context.Context, body *apigen.AccessProfi
 	if err := convert(body.Spec, &o.Spec); err != nil {
 		return apigen.AccessProfile{}, false, err
 	}
+	cur, exists, err := ownerOf(s.Inventory.GetAccessProfile, func(o inventory.Object[inventory.AccessProfileSpec]) inventory.Meta { return o.Meta })(ctx, o.Meta.Name)
+	if err != nil {
+		return apigen.AccessProfile{}, false, err
+	}
+	if o.Meta.Owner, err = ownerForWrite(caller(ctx), "access profile", o.Meta.Name, cur, exists, mode, true); err != nil {
+		return apigen.AccessProfile{}, false, err
+	}
 	saved, created, err := s.Inventory.PutAccessProfile(ctx, o, mode)
 	if err != nil {
 		return apigen.AccessProfile{}, false, err
@@ -110,7 +126,11 @@ func (s *Server) saveAccessProfile(ctx context.Context, body *apigen.AccessProfi
 	if err != nil {
 		return apigen.AccessProfile{}, false, err
 	}
-	return toAccessProfile(saved, counts[saved.Meta.Name]), created, nil
+	ow, err := s.owners(ctx)
+	if err != nil {
+		return apigen.AccessProfile{}, false, err
+	}
+	return toAccessProfile(saved, counts[saved.Meta.Name], ow), created, nil
 }
 
 // CreateAccessProfile implements POST.
@@ -136,14 +156,22 @@ func (s *Server) PutAccessProfile(ctx context.Context, r apigen.PutAccessProfile
 
 // DeleteAccessProfile implements DELETE.
 func (s *Server) DeleteAccessProfile(ctx context.Context, r apigen.DeleteAccessProfileRequestObject) (apigen.DeleteAccessProfileResponseObject, error) {
+	o, err := s.Inventory.GetAccessProfile(ctx, r.Name)
+	if err != nil {
+		return nil, err
+	}
+	if !mayDelete(caller(ctx), o.Meta.Owner) {
+		return nil, notYours("access profile", r.Name, o.Meta.Owner)
+	}
 	if err := s.Inventory.DeleteAccessProfile(ctx, r.Name); err != nil {
 		return nil, err
 	}
 	return apigen.DeleteAccessProfile204Response{}, nil
 }
 
-func toAccessProfile(o inventory.Object[inventory.AccessProfileSpec], devices int) apigen.AccessProfile {
+func toAccessProfile(o inventory.Object[inventory.AccessProfileSpec], devices int, ow owners) apigen.AccessProfile {
 	out := apigen.AccessProfile{Kind: ptr("AccessProfile"), Metadata: toMeta(o.Meta), Status: &apigen.UsageStatus{Devices: devices}}
+	ow.apply(&out.Metadata, o.Meta.Owner)
 	_ = convert(o.Spec, &out.Spec)
 	return out
 }
@@ -413,6 +441,7 @@ func (s *Server) saveDevice(ctx context.Context, body *apigen.Device, name strin
 	if err := convert(body.Spec, &o.Spec); err != nil {
 		return apigen.Device{}, false, err
 	}
+	o.Spec.Default()
 	v, err := s.view(ctx)
 	if err != nil {
 		return apigen.Device{}, false, err
@@ -427,10 +456,12 @@ func (s *Server) saveDevice(ctx context.Context, body *apigen.Device, name strin
 		case err != nil && !errors.Is(err, inventory.ErrNotFound):
 			return apigen.Device{}, false, err
 		}
-		o.Spec.Default()
 		if err := checkDeviceWrite(v, o); err != nil {
 			return apigen.Device{}, false, err
 		}
+	}
+	if err := s.checkProfileUse(ctx, o); err != nil {
+		return apigen.Device{}, false, err
 	}
 	d, created, err := s.Inventory.PutDevice(ctx, o, mode)
 	if err != nil {
@@ -473,10 +504,11 @@ func (s *Server) DeleteDevice(ctx context.Context, r apigen.DeleteDeviceRequestO
 
 // --- Credentials ---
 
-func toCredential(c inventory.Credential) apigen.Credential {
+func toCredential(c inventory.Credential, ow owners) apigen.Credential {
 	out := apigen.Credential{Kind: ptr("Credential"), Metadata: toMeta(c.Meta), Status: &apigen.CredentialStatus{
 		HasPassword: c.HasPassword, HasPrivateKey: c.HasPrivateKey, HasEnablePassword: c.HasEnablePassword, UsedBy: c.UsedBy,
 	}}
+	ow.apply(&out.Metadata, c.Meta.Owner)
 	if c.Spec.Username != "" {
 		out.Spec.Username = &c.Spec.Username
 	}
@@ -489,20 +521,44 @@ func (s *Server) ListCredentials(ctx context.Context, _ apigen.ListCredentialsRe
 	if err != nil {
 		return nil, err
 	}
+	ow, err := s.owners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	u := caller(ctx)
 	items := make([]apigen.Credential, 0, len(creds))
 	for _, c := range creds {
-		items = append(items, toCredential(c))
+		if maySee(u, c.Meta.Owner) {
+			items = append(items, toCredential(c, ow))
+		}
 	}
 	return apigen.ListCredentials200JSONResponse{Items: items}, nil
 }
 
 // GetCredential implements GET /credentials/{name}.
 func (s *Server) GetCredential(ctx context.Context, r apigen.GetCredentialRequestObject) (apigen.GetCredentialResponseObject, error) {
-	c, err := s.Inventory.GetCredential(ctx, r.Name)
+	c, err := s.visibleCredential(ctx, r.Name)
 	if err != nil {
 		return nil, err
 	}
-	return apigen.GetCredential200JSONResponse(toCredential(c)), nil
+	ow, err := s.owners(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetCredential200JSONResponse(toCredential(c, ow)), nil
+}
+
+// visibleCredential returns a credential the caller may see; others'
+// personal credentials are reported as not existing.
+func (s *Server) visibleCredential(ctx context.Context, name string) (inventory.Credential, error) {
+	c, err := s.Inventory.GetCredential(ctx, name)
+	if err != nil {
+		return inventory.Credential{}, err
+	}
+	if !maySee(caller(ctx), c.Meta.Owner) {
+		return inventory.Credential{}, fmt.Errorf("credential %q: %w", name, inventory.ErrNotFound)
+	}
+	return c, nil
 }
 
 func (s *Server) saveCredential(ctx context.Context, body *apigen.Credential, name string, mode inventory.WriteMode) (apigen.Credential, bool, error) {
@@ -522,11 +578,22 @@ func (s *Server) saveCredential(ctx context.Context, body *apigen.Credential, na
 		Password: body.Spec.Password, PrivateKey: body.Spec.PrivateKey,
 		PrivateKeyPassphrase: body.Spec.PrivateKeyPassphrase, EnablePassword: body.Spec.EnablePassword,
 	}
+	cur, exists, err := ownerOf(s.Inventory.GetCredential, func(c inventory.Credential) inventory.Meta { return c.Meta })(ctx, o.Meta.Name)
+	if err != nil {
+		return apigen.Credential{}, false, err
+	}
+	if o.Meta.Owner, err = ownerForWrite(caller(ctx), "credential", o.Meta.Name, cur, exists, mode, false); err != nil {
+		return apigen.Credential{}, false, err
+	}
 	c, created, err := s.Inventory.PutCredential(ctx, o, sec, mode)
 	if err != nil {
 		return apigen.Credential{}, false, err
 	}
-	return toCredential(c), created, nil
+	ow, err := s.owners(ctx)
+	if err != nil {
+		return apigen.Credential{}, false, err
+	}
+	return toCredential(c, ow), created, nil
 }
 
 // CreateCredential implements POST /credentials.
@@ -552,6 +619,13 @@ func (s *Server) PutCredential(ctx context.Context, r apigen.PutCredentialReques
 
 // DeleteCredential implements DELETE /credentials/{name}.
 func (s *Server) DeleteCredential(ctx context.Context, r apigen.DeleteCredentialRequestObject) (apigen.DeleteCredentialResponseObject, error) {
+	c, err := s.visibleCredential(ctx, r.Name)
+	if err != nil {
+		return nil, err
+	}
+	if !mayDelete(caller(ctx), c.Meta.Owner) {
+		return nil, notYours("credential", r.Name, c.Meta.Owner)
+	}
 	if err := s.Inventory.DeleteCredential(ctx, r.Name); err != nil {
 		return nil, err
 	}
@@ -568,7 +642,44 @@ func toTemplateSummary(t *templates.Template, devices int) apigen.TemplateSummar
 	if len(t.Spec.Platforms) > 0 {
 		out.Platforms = &t.Spec.Platforms
 	}
+	if t.Source == templates.SourceCustom {
+		out.ResourceVersion = ptr(strconv.FormatInt(t.Version, 10))
+		out.UpdatedAt = &t.UpdatedAt
+	}
+	if t.Problem != "" {
+		out.Problem = &t.Problem
+	}
 	return out
+}
+
+// toTemplateDefinition returns the decoded document, or nil for a stored
+// template that no longer decodes at all.
+func toTemplateDefinition(t *templates.Template) *apigen.TemplateDocument {
+	if t.APIVersion == "" && t.Kind == "" {
+		return nil
+	}
+	var d apigen.TemplateDocument
+	if err := convert(t, &d); err != nil {
+		return nil
+	}
+	if d.Spec.Commands == nil {
+		d.Spec.Commands = []apigen.TemplateCommand{}
+	}
+	return &d
+}
+
+func (s *Server) templateDetail(ctx context.Context, t *templates.Template) (apigen.TemplateDetail, error) {
+	counts, err := s.visibleCounts(ctx, byTemplate, s.Inventory.TemplateDeviceCounts)
+	if err != nil {
+		return apigen.TemplateDetail{}, err
+	}
+	sum := toTemplateSummary(t, counts[t.Name()])
+	return apigen.TemplateDetail{
+		Name: sum.Name, Vendor: sum.Vendor, Description: sum.Description, Platforms: sum.Platforms,
+		Source: apigen.TemplateDetailSource(sum.Source), Devices: sum.Devices, Yaml: t.Raw,
+		ResourceVersion: sum.ResourceVersion, UpdatedAt: sum.UpdatedAt, Problem: sum.Problem,
+		Definition: toTemplateDefinition(t),
+	}, nil
 }
 
 // ListTemplates implements GET /templates.
@@ -577,26 +688,109 @@ func (s *Server) ListTemplates(ctx context.Context, _ apigen.ListTemplatesReques
 	if err != nil {
 		return nil, err
 	}
-	items := []apigen.TemplateSummary{}
-	for _, t := range s.Inventory.Templates().List() {
-		items = append(items, toTemplateSummary(t, counts[t.Name()]))
-	}
-	return apigen.ListTemplates200JSONResponse{Items: items}, nil
-}
-
-// GetTemplate implements GET /templates/{name}.
-func (s *Server) GetTemplate(ctx context.Context, r apigen.GetTemplateRequestObject) (apigen.GetTemplateResponseObject, error) {
-	t, ok := s.Inventory.Templates().Get(r.Name)
-	if !ok {
-		return nil, fmt.Errorf("template %q: %w", r.Name, inventory.ErrNotFound)
-	}
-	counts, err := s.visibleCounts(ctx, byTemplate, s.Inventory.TemplateDeviceCounts)
+	all, err := s.Inventory.ListTemplates(ctx)
 	if err != nil {
 		return nil, err
 	}
-	sum := toTemplateSummary(t, counts[t.Name()])
-	return apigen.GetTemplate200JSONResponse{
-		Name: sum.Name, Vendor: sum.Vendor, Description: sum.Description, Platforms: sum.Platforms,
-		Source: apigen.TemplateDetailSource(sum.Source), Devices: sum.Devices, Yaml: t.Raw,
-	}, nil
+	items := []apigen.TemplateSummary{}
+	for _, t := range all {
+		items = append(items, toTemplateSummary(t, counts[t.Name()]))
+	}
+	return apigen.ListTemplates200JSONResponse{Items: items, MaskPresets: templates.MaskPresets()}, nil
+}
+
+// GetTemplate implements GET /templates/{name}. A stored template that no
+// longer validates is still returned, with its problem, so it can be fixed.
+func (s *Server) GetTemplate(ctx context.Context, r apigen.GetTemplateRequestObject) (apigen.GetTemplateResponseObject, error) {
+	t, err := s.Inventory.Template(ctx, r.Name)
+	if t == nil {
+		return nil, err
+	}
+	out, err := s.templateDetail(ctx, t)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.GetTemplate200JSONResponse(out), nil
+}
+
+func templateVersion(body *apigen.TemplateSource) (int64, error) {
+	if body.ResourceVersion == nil || *body.ResourceVersion == "" {
+		return 0, nil
+	}
+	v, err := strconv.ParseInt(*body.ResourceVersion, 10, 64)
+	if err != nil {
+		return 0, problem{status: http.StatusBadRequest, title: "Invalid request", detail: "resourceVersion must be the value read from the template"}
+	}
+	return v, nil
+}
+
+func (s *Server) saveTemplate(ctx context.Context, body *apigen.TemplateSource, name string, mode inventory.WriteMode) (apigen.TemplateDetail, bool, error) {
+	if body == nil {
+		return apigen.TemplateDetail{}, false, errNoBody
+	}
+	version, err := templateVersion(body)
+	if err != nil {
+		return apigen.TemplateDetail{}, false, err
+	}
+	t, created, err := s.Inventory.PutTemplate(ctx, []byte(body.Yaml), name, version, mode)
+	if err != nil {
+		return apigen.TemplateDetail{}, false, err
+	}
+	out, err := s.templateDetail(ctx, t)
+	return out, created, err
+}
+
+// CreateTemplate implements POST /templates.
+func (s *Server) CreateTemplate(ctx context.Context, r apigen.CreateTemplateRequestObject) (apigen.CreateTemplateResponseObject, error) {
+	out, _, err := s.saveTemplate(ctx, r.Body, "", inventory.CreateOnly)
+	if err != nil {
+		return nil, err
+	}
+	return apigen.CreateTemplate201JSONResponse(out), nil
+}
+
+// PutTemplate implements PUT /templates/{name}.
+func (s *Server) PutTemplate(ctx context.Context, r apigen.PutTemplateRequestObject) (apigen.PutTemplateResponseObject, error) {
+	out, created, err := s.saveTemplate(ctx, r.Body, r.Name, inventory.Upsert)
+	if err != nil {
+		return nil, err
+	}
+	if created {
+		return apigen.PutTemplate201JSONResponse(out), nil
+	}
+	return apigen.PutTemplate200JSONResponse(out), nil
+}
+
+// DeleteTemplate implements DELETE /templates/{name}.
+func (s *Server) DeleteTemplate(ctx context.Context, r apigen.DeleteTemplateRequestObject) (apigen.DeleteTemplateResponseObject, error) {
+	if err := s.Inventory.DeleteTemplate(ctx, r.Name); err != nil {
+		return nil, err
+	}
+	return apigen.DeleteTemplate204Response{}, nil
+}
+
+// CheckTemplate implements POST /template-check.
+func (s *Server) CheckTemplate(_ context.Context, r apigen.CheckTemplateRequestObject) (apigen.CheckTemplateResponseObject, error) {
+	if r.Body == nil {
+		return nil, errNoBody
+	}
+	t, err := s.Inventory.CheckTemplate([]byte(r.Body.Yaml))
+	out := apigen.CheckTemplate200JSONResponse{Valid: err == nil, Problems: []apigen.FieldError{}}
+	if t != nil {
+		out.Definition = toTemplateDefinition(t)
+	}
+	if err != nil {
+		var v *validate.Errors
+		if !errors.As(err, &v) {
+			return nil, err
+		}
+		for _, f := range v.Fields {
+			fe := apigen.FieldError{Field: f.Field, Message: f.Message}
+			if f.Line > 0 {
+				fe.Line = ptr(f.Line)
+			}
+			out.Problems = append(out.Problems, fe)
+		}
+	}
+	return out, nil
 }

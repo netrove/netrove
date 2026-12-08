@@ -34,6 +34,10 @@ type Meta struct {
 	UpdatedAt   time.Time         `json:"updatedAt"`
 	// Version increments on every change. Zero on input means "don't check".
 	Version int64 `json:"resourceVersion,string"`
+	// Owner is the ID of the user a credential or access profile belongs
+	// to; empty for shared objects and for kinds without owners. It is set
+	// when an object is created and cannot change afterwards.
+	Owner string `json:"-"`
 }
 
 // Object pairs metadata with a spec.

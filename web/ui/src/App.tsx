@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { NavLink, Navigate, Route, Routes } from "react-router";
 import { api, ApiError, call, setUnauthorizedHandler } from "./api/client";
-import { Session, isAdmin, useSession, type SessionCtx } from "./lib/session";
+import { Session, canOperate, isAdmin, useSession, type SessionCtx } from "./lib/session";
 import { applyTheme, loadTheme } from "./lib/theme";
 import { useCollectors, useVersion } from "./lib/queries";
 import { ErrorBox, Loading } from "./components/ui";
@@ -15,6 +15,8 @@ import { BackupGroupDetail, BackupGroups } from "./pages/BackupGroups";
 import { OutputDetail, Outputs } from "./pages/Outputs";
 import { NodePoolDetail, NodePools } from "./pages/NodePools";
 import { TemplateDetail, Templates } from "./pages/Templates";
+import { Credentials } from "./pages/Credentials";
+import { TemplateEditor } from "./pages/TemplateEditor";
 import { AccessProfileDetail, AccessProfiles } from "./pages/AccessProfiles";
 import { Admin } from "./pages/Admin";
 
@@ -32,6 +34,7 @@ const NAV: [string, [string, string, IconName][]][] = [
       ["/devices", "Devices", "router"],
       ["/backup-groups", "Backup Groups", "database"],
       ["/access-profiles", "Access Profiles", "key"],
+      ["/credentials", "Credentials", "lock"],
       ["/outputs", "Outputs", "git"],
       ["/templates", "Templates", "template"],
       ["/node-pools", "Node Pools", "network"],
@@ -109,9 +112,13 @@ function Shell({ user }: { user: SessionCtx["user"] }) {
               <Route path="/node-pools" element={<NodePools />} />
               <Route path="/node-pools/:name" element={<NodePoolDetail />} />
               <Route path="/templates" element={<Templates />} />
+              <Route path="/templates/new" element={<TemplateEditor />} />
               <Route path="/templates/:name" element={<TemplateDetail />} />
+              <Route path="/templates/:name/edit" element={<TemplateEditor />} />
               <Route path="/access-profiles" element={<AccessProfiles />} />
               <Route path="/access-profiles/:name" element={<AccessProfileDetail />} />
+              <Route path="/credentials" element={canOperate(user) ? <Credentials /> : <p>Only operators and admins manage credentials.</p>} />
+              <Route path="/admin/credentials" element={<Navigate to="/credentials" replace />} />
               <Route path="/admin" element={<Navigate to={isAdmin(user) ? "/admin/users" : "/admin/account"} replace />} />
               <Route path="/admin/:sub" element={<Admin />} />
               <Route path="*" element={<p>This page does not exist. <NavLink to="/">Go to the overview</NavLink>.</p>} />
@@ -124,6 +131,7 @@ function Shell({ user }: { user: SessionCtx["user"] }) {
 }
 
 function Sidebar() {
+  const { user } = useSession();
   const v = useVersion();
   const collectors = useCollectors();
   const offline = collectors.data?.items.filter((c) => !c.online).length ?? 0;
@@ -141,7 +149,7 @@ function Sidebar() {
       {NAV.map(([group, items]) => (
         <nav className="nav-group" key={group} aria-label={group}>
           <span>{group}</span>
-          {items.map(([to, label, icon]) => (
+          {items.filter(([to]) => to !== "/credentials" || canOperate(user)).map(([to, label, icon]) => (
             <NavLink key={to} to={to} end={to === "/"}>
               <Icon name={icon} size={17} />
               {label}

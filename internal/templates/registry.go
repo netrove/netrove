@@ -12,7 +12,8 @@ import (
 //go:embed builtin/*.yaml
 var builtinFS embed.FS
 
-// Registry holds the available templates.
+// Registry holds the built-in templates. Custom templates are stored in the
+// database and merged in by the inventory service.
 type Registry struct {
 	mu        sync.RWMutex
 	templates map[string]*Template
@@ -31,7 +32,7 @@ func NewRegistry() (*Registry, error) {
 		if err != nil {
 			return nil, err
 		}
-		t, err := Parse(raw, "builtin")
+		t, err := Parse(raw, SourceBuiltin)
 		if err != nil {
 			return nil, fmt.Errorf("built-in template %s: %w", e.Name(), err)
 		}

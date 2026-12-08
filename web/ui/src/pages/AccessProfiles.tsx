@@ -3,7 +3,8 @@ import { Link, useNavigate, useParams } from "react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, call, type S } from "../api/client";
 import { useAccessProfiles, useAction, useCollectors, useCredentials, useDevices } from "../lib/queries";
-import { isAdmin, useSession } from "../lib/session";
+import { canOperate, isAdmin, mayChange, mayDelete, sameOwner, useSession } from "../lib/session";
+import { OwnerPill } from "./Credentials";
 import { DeviceStatePill } from "../lib/status";
 import { ago, plural } from "../lib/format";
 import * as v from "../lib/validate";
@@ -30,14 +31,15 @@ export function AccessProfiles() {
   const [form, setForm] = useState<{ open: boolean; ap?: AP }>({ open: false });
   const [deleting, setDeleting] = useState<string | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
-  const admin = isAdmin(user);
+  const canAdd = canOperate(user);
   const openForm = (ap?: AP) => {
     setForm({ open: true, ap });
     window.setTimeout(() => formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 50);
   };
   const menu = (a: AP): MenuItem[] => {
     const items: MenuItem[] = [{ label: "View details", icon: "eye", to: path(a.metadata.name) }];
-    if (admin) items.push({ divider: true, label: "" }, { label: "Delete…", icon: "trash", danger: true, disabled: (a.status?.devices ?? 0) > 0, onClick: () => setDeleting(a.metadata.name) });
+    if (mayDelete(user, a.metadata.owner))
+      items.push({ divider: true, label: "" }, { label: "Delete…", icon: "trash", danger: true, disabled: (a.status?.devices ?? 0) > 0, onClick: () => setDeleting(a.metadata.name) });
     return items;
   };
   return (
@@ -45,9 +47,9 @@ export function AccessProfiles() {
       <PageHeader
         icon="key"
         title="Access Profiles"
-        description="An access profile says how to connect to devices: protocol, port, the credentials to try in order, and which node pool reaches them."
+        description="An access profile says how to connect to devices: protocol, port, the credentials to try in order, and which node pool reaches them. Shared profiles are managed by admins; operators can make their own with their own credentials."
         actions={
-          admin && (
+          canAdd && (
             <button type="button" className="btn primary lg" onClick={() => openForm()}>
               <Icon name="plus" /> Add Access Profile
             </button>
@@ -80,6 +82,12 @@ export function AccessProfiles() {
               ),
             },
             {
+              key: "owner",
+              label: "Owner",
+              value: (a) => a.metadata.owner ?? "",
+              render: (a) => <OwnerPill owner={a.metadata.owner} deleted={a.metadata.ownerDeleted} />,
+            },
+            {
               key: "proto",
               label: "Protocol",
               value: proto,
@@ -107,7 +115,7 @@ export function AccessProfiles() {
           ]}
           actions={(a) => (
             <>
-              {admin && (
+              {mayChange(user, a.metadata.owner) && (
                 <button type="button" className="btn icon" title={`Edit ${a.metadata.name}`} aria-label={`Edit ${a.metadata.name}`} onClick={() => openForm(a)}>
                   <Icon name="pencil" />
                 </button>
@@ -117,7 +125,7 @@ export function AccessProfiles() {
           )}
         />
       )}
-      {admin && (
+      {canAdd && (
         <div ref={formRef}>
           <APForm
             key={form.ap?.metadata.name ?? "new"}
@@ -172,8 +180,11 @@ const SERVER_FIELDS: Record<string, keyof Values> = {
 
 function APForm(props: { ap?: AP; existing: string[]; open: boolean; onToggle?: (open: boolean) => void; onDone?: () => void }) {
   const { ap } = props;
+  const { user } = useSession();
   const nav = useNavigate();
   const creds = useCredentials();
+  // A personal profile lists only its owner's credentials, a shared one only shared credentials.
+  const owner = ap ? ap.metadata.owner : isAdmin(user) ? undefined : user.username;
   const aps = useAccessProfiles();
   const collectors = useCollectors();
   const { run, busy } = useAction();
@@ -201,7 +212,7 @@ function APForm(props: { ap?: AP; existing: string[]; open: boolean; onToggle?: 
   }));
   const x = f.values;
   useEffect(() => f.reset(init()), [ap?.metadata.resourceVersion]); // eslint-disable-line react-hooks/exhaustive-deps
-  const allCreds = (creds.data?.items ?? []).map((c) => c.metadata.name);
+  const allCreds = (creds.data?.items ?? []).filter((c) => sameOwner(c.metadata.owner, owner)).map((c) => c.metadata.name);
   const unused = allCreds.filter((n) => !x.credentials.includes(n));
   const pools = [...new Set(["default", ...(collectors.data?.items ?? []).map((c) => c.nodePool), ...(aps.data?.items ?? []).map((a) => a.spec.nodePool ?? "default")])].sort();
   const defPort = x.protocol === "telnet" ? "23" : "22";
@@ -306,7 +317,14 @@ function APForm(props: { ap?: AP; existing: string[]; open: boolean; onToggle?: 
         </div>
       )}
 
-      <FormGroup title="Credentials" description="Tried in this order until one logs in. Secrets are managed under Administration → Credentials." />
+      <FormGroup
+        title="Credentials"
+        description={
+          owner
+            ? "Tried in this order until one logs in. This profile is personal, so it can only use your own credentials, managed under Credentials."
+            : "Tried in this order until one logs in. This profile is shared, so it can only use shared credentials, managed under Credentials."
+        }
+      />
       <Field span={8} label="Credential chain" required info="Netrove tries each credential in turn and stops at the first that logs in. Put the one most devices accept first." error={f.err("credentials")}>
         <div className="chain">
           {x.credentials.length === 0 && <div className="chips-empty">No credentials in the chain yet. Add one below.</div>}
@@ -341,7 +359,7 @@ function APForm(props: { ap?: AP; existing: string[]; open: boolean; onToggle?: 
           )}
           {creds.isSuccess && allCreds.length === 0 && (
             <Notice tone="warn">
-              No credentials exist yet. <Link to="/admin/credentials">Add one under Administration → Credentials</Link> first.
+              {owner ? "You have no credentials of your own yet." : "No shared credentials exist yet."} <Link to="/credentials">Add one under Credentials</Link> first.
             </Notice>
           )}
         </div>
@@ -369,7 +387,8 @@ export function AccessProfileDetail() {
       </>
     );
   const ds = (devices.data?.items ?? []).filter((d) => (d.spec.accessProfile ?? "default") === name);
-  const admin = isAdmin(user);
+  const canEdit = mayChange(user, a.metadata.owner);
+  const canDelete = mayDelete(user, a.metadata.owner);
   return (
     <>
       <PageHeader
@@ -378,17 +397,18 @@ export function AccessProfileDetail() {
         title={name}
         description={a.metadata.description || proto(a)}
         actions={
-          admin && (
+          canEdit && (
             <button type="button" className="btn primary" onClick={() => setEditing(true)}>
               <Icon name="pencil" /> Edit
             </button>
           )
         }
       />
-      {admin && editing && <APForm ap={a} existing={[]} open onDone={() => setEditing(false)} />}
+      {canEdit && editing && <APForm ap={a} existing={[]} open onDone={() => setEditing(false)} />}
       <Section title="Overview" icon="info" cli={`netrove describe access-profile ${name}`}>
         <KV
           items={[
+            ["Owner", <OwnerPill owner={a.metadata.owner} deleted={a.metadata.ownerDeleted} />],
             ["Protocol", proto(a)],
             ["Node pool", <Link to={`/node-pools/${encodeURIComponent(a.spec.nodePool ?? "default")}`}>{a.spec.nodePool ?? "default"}</Link>],
             ["Devices", a.status?.devices ?? ds.length],
@@ -408,7 +428,7 @@ export function AccessProfileDetail() {
               <div className="chain-item" key={c}>
                 <span className="step-no">{i + 1}</span>
                 <Icon name="key" />
-                <b>{admin ? <Link to="/admin/credentials">{c}</Link> : c}</b>
+                <b>{canOperate(user) ? <Link to="/credentials">{c}</Link> : c}</b>
                 <small>{i === 0 ? "tried first" : `tried if #${i} fails`}</small>
               </div>
             ))}
@@ -421,7 +441,7 @@ export function AccessProfileDetail() {
           rows={ds.map((d) => [<Link to={`/devices/${encodeURIComponent(d.metadata.name)}`}>{d.metadata.name}</Link>, <DeviceStatePill d={d} />, ago(d.status?.lastSuccessAt)])}
         />
       </Section>
-      {admin && (
+      {canDelete && (
         <Section title="Danger zone" icon="trash" open={false}>
           <p className="muted-p">An access profile can be deleted once no device uses it. {ds.length > 0 && <b className="warn">{plural(ds.length, "device")} still use it.</b>}</p>
           <ConfirmDelete

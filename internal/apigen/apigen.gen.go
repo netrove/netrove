@@ -659,6 +659,12 @@ type ObjectMeta struct {
 	// Name Unique name; lowercase letters, digits, '.', '_' and '-'.
 	Name string `json:"name"`
 
+	// Owner Credentials and access profiles only: the username of the user the object belongs to. Absent for shared objects, which admins manage. Only the owner can change a personal object; admins can delete it. Set when the object is created (by an operator) and never changes; ignored on input.
+	Owner *string `json:"owner,omitempty"`
+
+	// OwnerDeleted The owning user has been deleted; an admin can delete the object.
+	OwnerDeleted *bool `json:"ownerDeleted,omitempty"`
+
 	// ResourceVersion Changes on every update. Send it back to detect conflicting edits.
 	ResourceVersion *string    `json:"resourceVersion,omitempty"`
 	UpdatedAt       *time.Time `json:"updatedAt,omitempty"`
@@ -916,14 +922,40 @@ type SetupStatus struct {
 	Required bool `json:"required"`
 }
 
+// TemplateCheck defines model for TemplateCheck.
+type TemplateCheck struct {
+	// Definition A template document decoded from YAML. Field meanings are in the template reference.
+	Definition *TemplateDocument `json:"definition,omitempty"`
+	Problems   []FieldError      `json:"problems"`
+	Valid      bool              `json:"valid"`
+}
+
+// TemplateCommand defines model for TemplateCommand.
+type TemplateCommand struct {
+	Comment *bool             `json:"comment,omitempty"`
+	Filters *[]TemplateFilter `json:"filters,omitempty"`
+	Run     string            `json:"run"`
+}
+
 // TemplateDetail defines model for TemplateDetail.
 type TemplateDetail struct {
-	Description *string              `json:"description,omitempty"`
-	Devices     *int                 `json:"devices,omitempty"`
-	Name        string               `json:"name"`
-	Platforms   *[]string            `json:"platforms,omitempty"`
-	Source      TemplateDetailSource `json:"source"`
-	Vendor      string               `json:"vendor"`
+	// Definition A template document decoded from YAML. Field meanings are in the template reference.
+	Definition  *TemplateDocument `json:"definition,omitempty"`
+	Description *string           `json:"description,omitempty"`
+	Devices     *int              `json:"devices,omitempty"`
+	Name        string            `json:"name"`
+	Platforms   *[]string         `json:"platforms,omitempty"`
+
+	// Problem Set when a stored custom template no longer validates, for example after an upgrade. Devices using it cannot be backed up until it is fixed.
+	Problem *string `json:"problem,omitempty"`
+
+	// ResourceVersion Custom templates only. Changes on every update; send it back to detect conflicting edits.
+	ResourceVersion *string              `json:"resourceVersion,omitempty"`
+	Source          TemplateDetailSource `json:"source"`
+
+	// UpdatedAt Custom templates only.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Vendor    string     `json:"vendor"`
 
 	// Yaml The template definition.
 	Yaml string `json:"yaml"`
@@ -932,19 +964,94 @@ type TemplateDetail struct {
 // TemplateDetailSource defines model for TemplateDetail.Source.
 type TemplateDetailSource string
 
+// TemplateDocument A template document decoded from YAML. Field meanings are in the template reference.
+type TemplateDocument struct {
+	ApiVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Metadata   struct {
+		Description *string `json:"description,omitempty"`
+		Name        string  `json:"name"`
+	} `json:"metadata"`
+	Spec TemplateSpec `json:"spec"`
+}
+
+// TemplateFilter One cleaning step; exactly one field is set.
+type TemplateFilter struct {
+	DropAfter   *string   `json:"dropAfter,omitempty"`
+	DropLines   *[]string `json:"dropLines,omitempty"`
+	DropUntil   *string   `json:"dropUntil,omitempty"`
+	MaskSecrets *struct {
+		Patterns *[]string `json:"patterns,omitempty"`
+
+		// Preset A built-in set of patterns; GET /templates lists them in maskPresets.
+		Preset *string `json:"preset,omitempty"`
+	} `json:"maskSecrets,omitempty"`
+	Replace *struct {
+		Pattern string `json:"pattern"`
+		With    string `json:"with"`
+	} `json:"replace,omitempty"`
+}
+
 // TemplateList defines model for TemplateList.
 type TemplateList struct {
 	Items []TemplateSummary `json:"items"`
+
+	// MaskPresets Names of the built-in secret masking presets a maskSecrets filter can use.
+	MaskPresets []string `json:"maskPresets"`
+}
+
+// TemplateSource defines model for TemplateSource.
+type TemplateSource struct {
+	// ResourceVersion The version that was read, to detect conflicting edits. Ignored by the check.
+	ResourceVersion *string `json:"resourceVersion,omitempty"`
+
+	// Yaml The template document (apiVersion netrove.io/v1alpha1, kind Template), at most 64 KiB.
+	Yaml string `json:"yaml"`
+}
+
+// TemplateSpec defines model for TemplateSpec.
+type TemplateSpec struct {
+	Checks *struct {
+		MinBytes  *int    `json:"minBytes,omitempty"`
+		MustMatch *string `json:"mustMatch,omitempty"`
+	} `json:"checks,omitempty"`
+	Commands      []TemplateCommand `json:"commands"`
+	CommentPrefix *string           `json:"commentPrefix,omitempty"`
+	Enable        *struct {
+		Expect *string `json:"expect,omitempty"`
+		Send   string  `json:"send"`
+		When   string  `json:"when"`
+	} `json:"enable,omitempty"`
+	Errors *[]struct {
+		Class string `json:"class"`
+		Match string `json:"match"`
+	} `json:"errors,omitempty"`
+	Exit      *string   `json:"exit,omitempty"`
+	Platforms *[]string `json:"platforms,omitempty"`
+
+	// Prompt Regular expression (RE2) matching the device's command prompt.
+	Prompt string    `json:"prompt"`
+	Setup  *[]string `json:"setup,omitempty"`
+	Vendor string    `json:"vendor"`
 }
 
 // TemplateSummary defines model for TemplateSummary.
 type TemplateSummary struct {
-	Description *string               `json:"description,omitempty"`
-	Devices     *int                  `json:"devices,omitempty"`
-	Name        string                `json:"name"`
-	Platforms   *[]string             `json:"platforms,omitempty"`
-	Source      TemplateSummarySource `json:"source"`
-	Vendor      string                `json:"vendor"`
+	Description *string   `json:"description,omitempty"`
+	Devices     *int      `json:"devices,omitempty"`
+	Name        string    `json:"name"`
+	Platforms   *[]string `json:"platforms,omitempty"`
+
+	// Problem Set when a stored custom template no longer validates, for example after an upgrade. Devices using it cannot be backed up until it is fixed.
+	Problem *string `json:"problem,omitempty"`
+
+	// ResourceVersion Custom templates only. Changes on every update; send it back to detect conflicting edits.
+	ResourceVersion *string               `json:"resourceVersion,omitempty"`
+	Source          TemplateSummarySource `json:"source"`
+
+	// UpdatedAt Custom templates only.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Vendor    string     `json:"vendor"`
 }
 
 // TemplateSummarySource defines model for TemplateSummary.Source.
@@ -1195,6 +1302,15 @@ type PutScopeJSONRequestBody = Scope
 // CompleteSetupJSONRequestBody defines body for CompleteSetup for application/json ContentType.
 type CompleteSetupJSONRequestBody = SetupRequest
 
+// CheckTemplateJSONRequestBody defines body for CheckTemplate for application/json ContentType.
+type CheckTemplateJSONRequestBody = TemplateSource
+
+// CreateTemplateJSONRequestBody defines body for CreateTemplate for application/json ContentType.
+type CreateTemplateJSONRequestBody = TemplateSource
+
+// PutTemplateJSONRequestBody defines body for PutTemplate for application/json ContentType.
+type PutTemplateJSONRequestBody = TemplateSource
+
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
 type CreateTokenJSONRequestBody = TokenCreate
 
@@ -1368,12 +1484,24 @@ type ServerInterface interface {
 	// CompleteSetup Create the first admin account using the one-time setup code.
 	// (POST /setup)
 	CompleteSetup(w http.ResponseWriter, r *http.Request)
+	// CheckTemplate Validate a template document without saving it.
+	// (POST /template-check)
+	CheckTemplate(w http.ResponseWriter, r *http.Request)
 	// ListTemplates List device templates.
 	// (GET /templates)
 	ListTemplates(w http.ResponseWriter, r *http.Request)
+	// CreateTemplate Create a custom template from its YAML document.
+	// (POST /templates)
+	CreateTemplate(w http.ResponseWriter, r *http.Request)
+	// DeleteTemplate Delete a custom template. Fails with 409 while devices use it, or for a built-in one.
+	// (DELETE /templates/{name})
+	DeleteTemplate(w http.ResponseWriter, r *http.Request, name Name)
 	// GetTemplate Get a template and its YAML definition.
 	// (GET /templates/{name})
 	GetTemplate(w http.ResponseWriter, r *http.Request, name Name)
+	// PutTemplate Create or replace a custom template.
+	// (PUT /templates/{name})
+	PutTemplate(w http.ResponseWriter, r *http.Request, name Name)
 	// ListTokens List your API tokens.
 	// (GET /tokens)
 	ListTokens(w http.ResponseWriter, r *http.Request)
@@ -2729,11 +2857,65 @@ func (siw *ServerInterfaceWrapper) CompleteSetup(w http.ResponseWriter, r *http.
 	handler.ServeHTTP(w, r)
 }
 
+// CheckTemplate operation middleware
+func (siw *ServerInterfaceWrapper) CheckTemplate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CheckTemplate(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListTemplates operation middleware
 func (siw *ServerInterfaceWrapper) ListTemplates(w http.ResponseWriter, r *http.Request) {
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ListTemplates(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateTemplate operation middleware
+func (siw *ServerInterfaceWrapper) CreateTemplate(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateTemplate(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// DeleteTemplate operation middleware
+func (siw *ServerInterfaceWrapper) DeleteTemplate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.DeleteTemplate(w, r, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -2760,6 +2942,32 @@ func (siw *ServerInterfaceWrapper) GetTemplate(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetTemplate(w, r, name)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// PutTemplate operation middleware
+func (siw *ServerInterfaceWrapper) PutTemplate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+	_ = err
+
+	// ------------- Path parameter "name" -------------
+	var name Name
+
+	err = runtime.BindStyledParameterWithOptions("simple", "name", r.PathValue("name"), &name, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true, Type: "string", Format: "", ValueIsUnescaped: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "name", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.PutTemplate(w, r, name)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -3123,7 +3331,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/devices/{name}", wrapper.GetDevice)
 	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/devices/{name}", wrapper.PutDevice)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/templates", wrapper.ListTemplates)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/templates", wrapper.CreateTemplate)
+	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/template-check", wrapper.CheckTemplate)
+	m.HandleFunc(http.MethodDelete+" "+options.BaseURL+"/templates/{name}", wrapper.DeleteTemplate)
 	m.HandleFunc(http.MethodGet+" "+options.BaseURL+"/templates/{name}", wrapper.GetTemplate)
+	m.HandleFunc(http.MethodPut+" "+options.BaseURL+"/templates/{name}", wrapper.PutTemplate)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/{name}/backup", wrapper.BackupDevice)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/{name}/reset-breaker", wrapper.ResetDeviceBreaker)
 	m.HandleFunc(http.MethodPost+" "+options.BaseURL+"/devices/{name}/forget-host-key", wrapper.ForgetDeviceHostKey)
@@ -5321,6 +5533,45 @@ func (response CompleteSetupdefaultApplicationProblemPlusJSONResponse) VisitComp
 	return err
 }
 
+type CheckTemplateRequestObject struct {
+	Body *CheckTemplateJSONRequestBody
+}
+
+type CheckTemplateResponseObject interface {
+	VisitCheckTemplateResponse(w http.ResponseWriter) error
+}
+
+type CheckTemplate200JSONResponse TemplateCheck
+
+func (response CheckTemplate200JSONResponse) VisitCheckTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CheckTemplatedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CheckTemplatedefaultApplicationProblemPlusJSONResponse) VisitCheckTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
 type ListTemplatesRequestObject struct {
 }
 
@@ -5348,6 +5599,78 @@ type ListTemplatesdefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response ListTemplatesdefaultApplicationProblemPlusJSONResponse) VisitListTemplatesResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTemplateRequestObject struct {
+	Body *CreateTemplateJSONRequestBody
+}
+
+type CreateTemplateResponseObject interface {
+	VisitCreateTemplateResponse(w http.ResponseWriter) error
+}
+
+type CreateTemplate201JSONResponse TemplateDetail
+
+func (response CreateTemplate201JSONResponse) VisitCreateTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type CreateTemplatedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response CreateTemplatedefaultApplicationProblemPlusJSONResponse) VisitCreateTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type DeleteTemplateRequestObject struct {
+	Name Name `json:"name"`
+}
+
+type DeleteTemplateResponseObject interface {
+	VisitDeleteTemplateResponse(w http.ResponseWriter) error
+}
+
+type DeleteTemplate204Response struct {
+}
+
+func (response DeleteTemplate204Response) VisitDeleteTemplateResponse(w http.ResponseWriter) error {
+	w.WriteHeader(204)
+	return nil
+}
+
+type DeleteTemplatedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response DeleteTemplatedefaultApplicationProblemPlusJSONResponse) VisitDeleteTemplateResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -5387,6 +5710,60 @@ type GetTemplatedefaultApplicationProblemPlusJSONResponse struct {
 }
 
 func (response GetTemplatedefaultApplicationProblemPlusJSONResponse) VisitGetTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(response.StatusCode)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutTemplateRequestObject struct {
+	Name Name `json:"name"`
+	Body *PutTemplateJSONRequestBody
+}
+
+type PutTemplateResponseObject interface {
+	VisitPutTemplateResponse(w http.ResponseWriter) error
+}
+
+type PutTemplate200JSONResponse TemplateDetail
+
+func (response PutTemplate200JSONResponse) VisitPutTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(200)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutTemplate201JSONResponse TemplateDetail
+
+func (response PutTemplate201JSONResponse) VisitPutTemplateResponse(w http.ResponseWriter) error {
+
+	var buf bytes.Buffer
+	if err := runtime.JSONMarshalWrite(&buf, response); err != nil {
+		return err
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(201)
+	_, err := buf.WriteTo(w)
+	return err
+}
+
+type PutTemplatedefaultApplicationProblemPlusJSONResponse struct {
+	Body       Problem
+	StatusCode int
+}
+
+func (response PutTemplatedefaultApplicationProblemPlusJSONResponse) VisitPutTemplateResponse(w http.ResponseWriter) error {
 
 	var buf bytes.Buffer
 	if err := runtime.JSONMarshalWrite(&buf, response.Body); err != nil {
@@ -5937,12 +6314,24 @@ type StrictServerInterface interface {
 	// CompleteSetup Create the first admin account using the one-time setup code.
 	// (POST /setup)
 	CompleteSetup(ctx context.Context, request CompleteSetupRequestObject) (CompleteSetupResponseObject, error)
+	// CheckTemplate Validate a template document without saving it.
+	// (POST /template-check)
+	CheckTemplate(ctx context.Context, request CheckTemplateRequestObject) (CheckTemplateResponseObject, error)
 	// ListTemplates List device templates.
 	// (GET /templates)
 	ListTemplates(ctx context.Context, request ListTemplatesRequestObject) (ListTemplatesResponseObject, error)
+	// CreateTemplate Create a custom template from its YAML document.
+	// (POST /templates)
+	CreateTemplate(ctx context.Context, request CreateTemplateRequestObject) (CreateTemplateResponseObject, error)
+	// DeleteTemplate Delete a custom template. Fails with 409 while devices use it, or for a built-in one.
+	// (DELETE /templates/{name})
+	DeleteTemplate(ctx context.Context, request DeleteTemplateRequestObject) (DeleteTemplateResponseObject, error)
 	// GetTemplate Get a template and its YAML definition.
 	// (GET /templates/{name})
 	GetTemplate(ctx context.Context, request GetTemplateRequestObject) (GetTemplateResponseObject, error)
+	// PutTemplate Create or replace a custom template.
+	// (PUT /templates/{name})
+	PutTemplate(ctx context.Context, request PutTemplateRequestObject) (PutTemplateResponseObject, error)
 	// ListTokens List your API tokens.
 	// (GET /tokens)
 	ListTokens(ctx context.Context, request ListTokensRequestObject) (ListTokensResponseObject, error)
@@ -7547,6 +7936,37 @@ func (sh *strictHandler) CompleteSetup(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// CheckTemplate operation middleware
+func (sh *strictHandler) CheckTemplate(w http.ResponseWriter, r *http.Request) {
+	var request CheckTemplateRequestObject
+
+	var body CheckTemplateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CheckTemplate(ctx, request.(CheckTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CheckTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CheckTemplateResponseObject); ok {
+		if err := validResponse.VisitCheckTemplateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
 // ListTemplates operation middleware
 func (sh *strictHandler) ListTemplates(w http.ResponseWriter, r *http.Request) {
 	var request ListTemplatesRequestObject
@@ -7564,6 +7984,63 @@ func (sh *strictHandler) ListTemplates(w http.ResponseWriter, r *http.Request) {
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(ListTemplatesResponseObject); ok {
 		if err := validResponse.VisitListTemplatesResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// CreateTemplate operation middleware
+func (sh *strictHandler) CreateTemplate(w http.ResponseWriter, r *http.Request) {
+	var request CreateTemplateRequestObject
+
+	var body CreateTemplateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.CreateTemplate(ctx, request.(CreateTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "CreateTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(CreateTemplateResponseObject); ok {
+		if err := validResponse.VisitCreateTemplateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// DeleteTemplate operation middleware
+func (sh *strictHandler) DeleteTemplate(w http.ResponseWriter, r *http.Request, name Name) {
+	var request DeleteTemplateRequestObject
+
+	request.Name = name
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.DeleteTemplate(ctx, request.(DeleteTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "DeleteTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(DeleteTemplateResponseObject); ok {
+		if err := validResponse.VisitDeleteTemplateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {
@@ -7590,6 +8067,39 @@ func (sh *strictHandler) GetTemplate(w http.ResponseWriter, r *http.Request, nam
 		sh.options.ResponseErrorHandlerFunc(w, r, err)
 	} else if validResponse, ok := response.(GetTemplateResponseObject); ok {
 		if err := validResponse.VisitGetTemplateResponse(w); err != nil {
+			sh.options.ResponseErrorHandlerFunc(w, r, err)
+		}
+	} else if response != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, fmt.Errorf("unexpected response type: %T", response))
+	}
+}
+
+// PutTemplate operation middleware
+func (sh *strictHandler) PutTemplate(w http.ResponseWriter, r *http.Request, name Name) {
+	var request PutTemplateRequestObject
+
+	request.Name = name
+
+	var body PutTemplateJSONRequestBody
+	if err := runtime.BindJSONBody(r, &body); err != nil {
+		sh.options.RequestErrorHandlerFunc(w, r, fmt.Errorf("can't decode JSON body: %w", err))
+		return
+	}
+	request.Body = &body
+
+	handler := func(ctx context.Context, w http.ResponseWriter, r *http.Request, request any) (any, error) {
+		return sh.ssi.PutTemplate(ctx, request.(PutTemplateRequestObject))
+	}
+	for _, middleware := range sh.middlewares {
+		handler = middleware(handler, "PutTemplate")
+	}
+
+	response, err := handler(r.Context(), w, r, request)
+
+	if err != nil {
+		sh.options.ResponseErrorHandlerFunc(w, r, err)
+	} else if validResponse, ok := response.(PutTemplateResponseObject); ok {
+		if err := validResponse.VisitPutTemplateResponse(w); err != nil {
 			sh.options.ResponseErrorHandlerFunc(w, r, err)
 		}
 	} else if response != nil {

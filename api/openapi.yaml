@@ -860,6 +860,50 @@ paths:
                 $ref: "#/components/schemas/TemplateList"
         default:
           $ref: "#/components/responses/Problem"
+    post:
+      operationId: createTemplate
+      tags: [templates]
+      summary: Create a custom template from its YAML document.
+      description: The name is read from metadata.name. Names of built-in templates are taken.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateSource"
+      responses:
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateDetail"
+        default:
+          $ref: "#/components/responses/Problem"
+  /template-check:
+    post:
+      operationId: checkTemplate
+      tags: [templates]
+      summary: Validate a template document without saving it.
+      description: >-
+        Answers 200 whether or not the document is valid, listing every problem with its field path
+        and YAML line. definition is present whenever the YAML could be decoded, even when it is
+        invalid, so editors can show the structure next to its problems.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateSource"
+      responses:
+        "200":
+          description: The result of the check.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateCheck"
+        default:
+          $ref: "#/components/responses/Problem"
   /templates/{name}:
     parameters:
       - $ref: "#/components/parameters/Name"
@@ -874,6 +918,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TemplateDetail"
+        default:
+          $ref: "#/components/responses/Problem"
+    put:
+      operationId: putTemplate
+      tags: [templates]
+      summary: Create or replace a custom template.
+      description: |
+        Creates the template when it does not exist (201) and replaces it
+        otherwise (200). metadata.name in the YAML must equal the name in the
+        path. When resourceVersion is set, the call fails with 409 if the
+        template changed since that version was read. Built-in templates
+        cannot be replaced (422 on metadata.name).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateSource"
+      responses:
+        "200":
+          description: Replaced.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateDetail"
+        "201":
+          description: Created.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplateDetail"
+        default:
+          $ref: "#/components/responses/Problem"
+    delete:
+      operationId: deleteTemplate
+      tags: [templates]
+      summary: Delete a custom template. Fails with 409 while devices use it, or for a built-in one.
+      responses:
+        "204":
+          description: Deleted.
         default:
           $ref: "#/components/responses/Problem"
   /devices/{name}/backup:
@@ -1751,6 +1835,18 @@ components:
         resourceVersion:
           type: string
           description: Changes on every update. Send it back to detect conflicting edits.
+        owner:
+          type: string
+          readOnly: true
+          description: >-
+            Credentials and access profiles only: the username of the user the object belongs to.
+            Absent for shared objects, which admins manage. Only the owner can change a personal
+            object; admins can delete it. Set when the object is created (by an operator) and never
+            changes; ignored on input.
+        ownerDeleted:
+          type: boolean
+          readOnly: true
+          description: The owning user has been deleted; an admin can delete the object.
     CredentialSpec:
       type: object
       description: |
@@ -2220,14 +2316,31 @@ components:
           enum: [builtin, custom]
         devices:
           type: integer
+        resourceVersion:
+          type: string
+          description: Custom templates only. Changes on every update; send it back to detect conflicting edits.
+        updatedAt:
+          type: string
+          format: date-time
+          description: Custom templates only.
+        problem:
+          type: string
+          description: >-
+            Set when a stored custom template no longer validates, for example after an upgrade.
+            Devices using it cannot be backed up until it is fixed.
     TemplateList:
       type: object
-      required: [items]
+      required: [items, maskPresets]
       properties:
         items:
           type: array
           items:
             $ref: "#/components/schemas/TemplateSummary"
+        maskPresets:
+          type: array
+          description: Names of the built-in secret masking presets a maskSecrets filter can use.
+          items:
+            type: string
     TemplateDetail:
       allOf:
         - $ref: "#/components/schemas/TemplateSummary"
@@ -2237,6 +2350,143 @@ components:
             yaml:
               type: string
               description: The template definition.
+            definition:
+              $ref: "#/components/schemas/TemplateDocument"
+    TemplateSource:
+      type: object
+      required: [yaml]
+      properties:
+        yaml:
+          type: string
+          description: The template document (apiVersion netrove.io/v1alpha1, kind Template), at most 64 KiB.
+        resourceVersion:
+          type: string
+          description: The version that was read, to detect conflicting edits. Ignored by the check.
+    TemplateCheck:
+      type: object
+      required: [valid, problems]
+      properties:
+        valid:
+          type: boolean
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+        definition:
+          $ref: "#/components/schemas/TemplateDocument"
+    TemplateDocument:
+      type: object
+      description: A template document decoded from YAML. Field meanings are in the template reference.
+      required: [apiVersion, kind, metadata, spec]
+      properties:
+        apiVersion:
+          type: string
+        kind:
+          type: string
+        metadata:
+          type: object
+          required: [name]
+          properties:
+            name:
+              type: string
+            description:
+              type: string
+        spec:
+          $ref: "#/components/schemas/TemplateSpec"
+    TemplateSpec:
+      type: object
+      required: [vendor, prompt, commands]
+      properties:
+        vendor:
+          type: string
+        platforms:
+          type: array
+          items:
+            type: string
+        prompt:
+          type: string
+          description: Regular expression (RE2) matching the device's command prompt.
+        enable:
+          type: object
+          required: [when, send]
+          properties:
+            when:
+              type: string
+            send:
+              type: string
+            expect:
+              type: string
+        setup:
+          type: array
+          items:
+            type: string
+        commands:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateCommand"
+        errors:
+          type: array
+          items:
+            type: object
+            required: [match, class]
+            properties:
+              match:
+                type: string
+              class:
+                type: string
+        exit:
+          type: string
+        commentPrefix:
+          type: string
+        checks:
+          type: object
+          properties:
+            minBytes:
+              type: integer
+            mustMatch:
+              type: string
+    TemplateCommand:
+      type: object
+      required: [run]
+      properties:
+        run:
+          type: string
+        comment:
+          type: boolean
+        filters:
+          type: array
+          items:
+            $ref: "#/components/schemas/TemplateFilter"
+    TemplateFilter:
+      type: object
+      description: One cleaning step; exactly one field is set.
+      properties:
+        dropLines:
+          type: array
+          items:
+            type: string
+        dropUntil:
+          type: string
+        dropAfter:
+          type: string
+        replace:
+          type: object
+          required: [pattern, with]
+          properties:
+            pattern:
+              type: string
+            with:
+              type: string
+        maskSecrets:
+          type: object
+          properties:
+            preset:
+              type: string
+              description: A built-in set of patterns; GET /templates lists them in maskPresets.
+            patterns:
+              type: array
+              items:
+                type: string
     Role:
       type: string
       description: |

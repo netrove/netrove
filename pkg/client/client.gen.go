@@ -657,6 +657,12 @@ type ObjectMeta struct {
 	// Name Unique name; lowercase letters, digits, '.', '_' and '-'.
 	Name string `json:"name"`
 
+	// Owner Credentials and access profiles only: the username of the user the object belongs to. Absent for shared objects, which admins manage. Only the owner can change a personal object; admins can delete it. Set when the object is created (by an operator) and never changes; ignored on input.
+	Owner *string `json:"owner,omitempty"`
+
+	// OwnerDeleted The owning user has been deleted; an admin can delete the object.
+	OwnerDeleted *bool `json:"ownerDeleted,omitempty"`
+
 	// ResourceVersion Changes on every update. Send it back to detect conflicting edits.
 	ResourceVersion *string    `json:"resourceVersion,omitempty"`
 	UpdatedAt       *time.Time `json:"updatedAt,omitempty"`
@@ -914,14 +920,40 @@ type SetupStatus struct {
 	Required bool `json:"required"`
 }
 
+// TemplateCheck defines model for TemplateCheck.
+type TemplateCheck struct {
+	// Definition A template document decoded from YAML. Field meanings are in the template reference.
+	Definition *TemplateDocument `json:"definition,omitempty"`
+	Problems   []FieldError      `json:"problems"`
+	Valid      bool              `json:"valid"`
+}
+
+// TemplateCommand defines model for TemplateCommand.
+type TemplateCommand struct {
+	Comment *bool             `json:"comment,omitempty"`
+	Filters *[]TemplateFilter `json:"filters,omitempty"`
+	Run     string            `json:"run"`
+}
+
 // TemplateDetail defines model for TemplateDetail.
 type TemplateDetail struct {
-	Description *string              `json:"description,omitempty"`
-	Devices     *int                 `json:"devices,omitempty"`
-	Name        string               `json:"name"`
-	Platforms   *[]string            `json:"platforms,omitempty"`
-	Source      TemplateDetailSource `json:"source"`
-	Vendor      string               `json:"vendor"`
+	// Definition A template document decoded from YAML. Field meanings are in the template reference.
+	Definition  *TemplateDocument `json:"definition,omitempty"`
+	Description *string           `json:"description,omitempty"`
+	Devices     *int              `json:"devices,omitempty"`
+	Name        string            `json:"name"`
+	Platforms   *[]string         `json:"platforms,omitempty"`
+
+	// Problem Set when a stored custom template no longer validates, for example after an upgrade. Devices using it cannot be backed up until it is fixed.
+	Problem *string `json:"problem,omitempty"`
+
+	// ResourceVersion Custom templates only. Changes on every update; send it back to detect conflicting edits.
+	ResourceVersion *string              `json:"resourceVersion,omitempty"`
+	Source          TemplateDetailSource `json:"source"`
+
+	// UpdatedAt Custom templates only.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Vendor    string     `json:"vendor"`
 
 	// Yaml The template definition.
 	Yaml string `json:"yaml"`
@@ -930,19 +962,94 @@ type TemplateDetail struct {
 // TemplateDetailSource defines model for TemplateDetail.Source.
 type TemplateDetailSource string
 
+// TemplateDocument A template document decoded from YAML. Field meanings are in the template reference.
+type TemplateDocument struct {
+	ApiVersion string `json:"apiVersion"`
+	Kind       string `json:"kind"`
+	Metadata   struct {
+		Description *string `json:"description,omitempty"`
+		Name        string  `json:"name"`
+	} `json:"metadata"`
+	Spec TemplateSpec `json:"spec"`
+}
+
+// TemplateFilter One cleaning step; exactly one field is set.
+type TemplateFilter struct {
+	DropAfter   *string   `json:"dropAfter,omitempty"`
+	DropLines   *[]string `json:"dropLines,omitempty"`
+	DropUntil   *string   `json:"dropUntil,omitempty"`
+	MaskSecrets *struct {
+		Patterns *[]string `json:"patterns,omitempty"`
+
+		// Preset A built-in set of patterns; GET /templates lists them in maskPresets.
+		Preset *string `json:"preset,omitempty"`
+	} `json:"maskSecrets,omitempty"`
+	Replace *struct {
+		Pattern string `json:"pattern"`
+		With    string `json:"with"`
+	} `json:"replace,omitempty"`
+}
+
 // TemplateList defines model for TemplateList.
 type TemplateList struct {
 	Items []TemplateSummary `json:"items"`
+
+	// MaskPresets Names of the built-in secret masking presets a maskSecrets filter can use.
+	MaskPresets []string `json:"maskPresets"`
+}
+
+// TemplateSource defines model for TemplateSource.
+type TemplateSource struct {
+	// ResourceVersion The version that was read, to detect conflicting edits. Ignored by the check.
+	ResourceVersion *string `json:"resourceVersion,omitempty"`
+
+	// Yaml The template document (apiVersion netrove.io/v1alpha1, kind Template), at most 64 KiB.
+	Yaml string `json:"yaml"`
+}
+
+// TemplateSpec defines model for TemplateSpec.
+type TemplateSpec struct {
+	Checks *struct {
+		MinBytes  *int    `json:"minBytes,omitempty"`
+		MustMatch *string `json:"mustMatch,omitempty"`
+	} `json:"checks,omitempty"`
+	Commands      []TemplateCommand `json:"commands"`
+	CommentPrefix *string           `json:"commentPrefix,omitempty"`
+	Enable        *struct {
+		Expect *string `json:"expect,omitempty"`
+		Send   string  `json:"send"`
+		When   string  `json:"when"`
+	} `json:"enable,omitempty"`
+	Errors *[]struct {
+		Class string `json:"class"`
+		Match string `json:"match"`
+	} `json:"errors,omitempty"`
+	Exit      *string   `json:"exit,omitempty"`
+	Platforms *[]string `json:"platforms,omitempty"`
+
+	// Prompt Regular expression (RE2) matching the device's command prompt.
+	Prompt string    `json:"prompt"`
+	Setup  *[]string `json:"setup,omitempty"`
+	Vendor string    `json:"vendor"`
 }
 
 // TemplateSummary defines model for TemplateSummary.
 type TemplateSummary struct {
-	Description *string               `json:"description,omitempty"`
-	Devices     *int                  `json:"devices,omitempty"`
-	Name        string                `json:"name"`
-	Platforms   *[]string             `json:"platforms,omitempty"`
-	Source      TemplateSummarySource `json:"source"`
-	Vendor      string                `json:"vendor"`
+	Description *string   `json:"description,omitempty"`
+	Devices     *int      `json:"devices,omitempty"`
+	Name        string    `json:"name"`
+	Platforms   *[]string `json:"platforms,omitempty"`
+
+	// Problem Set when a stored custom template no longer validates, for example after an upgrade. Devices using it cannot be backed up until it is fixed.
+	Problem *string `json:"problem,omitempty"`
+
+	// ResourceVersion Custom templates only. Changes on every update; send it back to detect conflicting edits.
+	ResourceVersion *string               `json:"resourceVersion,omitempty"`
+	Source          TemplateSummarySource `json:"source"`
+
+	// UpdatedAt Custom templates only.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Vendor    string     `json:"vendor"`
 }
 
 // TemplateSummarySource defines model for TemplateSummary.Source.
@@ -1192,6 +1299,15 @@ type PutScopeJSONRequestBody = Scope
 
 // CompleteSetupJSONRequestBody defines body for CompleteSetup for application/json ContentType.
 type CompleteSetupJSONRequestBody = SetupRequest
+
+// CheckTemplateJSONRequestBody defines body for CheckTemplate for application/json ContentType.
+type CheckTemplateJSONRequestBody = TemplateSource
+
+// CreateTemplateJSONRequestBody defines body for CreateTemplate for application/json ContentType.
+type CreateTemplateJSONRequestBody = TemplateSource
+
+// PutTemplateJSONRequestBody defines body for PutTemplate for application/json ContentType.
+type PutTemplateJSONRequestBody = TemplateSource
 
 // CreateTokenJSONRequestBody defines body for CreateToken for application/json ContentType.
 type CreateTokenJSONRequestBody = TokenCreate
@@ -1844,15 +1960,82 @@ type ClientInterface interface {
 	// Corresponds with POST /setup (the `CompleteSetup` operationId).
 	CompleteSetup(ctx context.Context, body CompleteSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CheckTemplateWithBody Validate a template document without saving it.
+	//
+	// Answers 200 whether or not the document is valid, listing every problem with its field path and YAML line. definition is present whenever the YAML could be decoded, even when it is invalid, so editors can show the structure next to its problems.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /template-check (the `CheckTemplate` operationId).
+	CheckTemplateWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CheckTemplate Validate a template document without saving it.
+	//
+	// Answers 200 whether or not the document is valid, listing every problem with its field path and YAML line. definition is present whenever the YAML could be decoded, even when it is invalid, so editors can show the structure next to its problems.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /template-check (the `CheckTemplate` operationId).
+	CheckTemplate(ctx context.Context, body CheckTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListTemplates List device templates.
 	//
 	// Corresponds with GET /templates (the `ListTemplates` operationId).
 	ListTemplates(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// CreateTemplateWithBody Create a custom template from its YAML document.
+	//
+	// The name is read from metadata.name. Names of built-in templates are taken.
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with POST /templates (the `CreateTemplate` operationId).
+	CreateTemplateWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateTemplate Create a custom template from its YAML document.
+	//
+	// The name is read from metadata.name. Names of built-in templates are taken.
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with POST /templates (the `CreateTemplate` operationId).
+	CreateTemplate(ctx context.Context, body CreateTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteTemplate Delete a custom template. Fails with 409 while devices use it, or for a built-in one.
+	//
+	// Corresponds with DELETE /templates/{name} (the `DeleteTemplate` operationId).
+	DeleteTemplate(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetTemplate Get a template and its YAML definition.
 	//
 	// Corresponds with GET /templates/{name} (the `GetTemplate` operationId).
 	GetTemplate(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutTemplateWithBody Create or replace a custom template.
+	//
+	// Creates the template when it does not exist (201) and replaces it
+	// otherwise (200). metadata.name in the YAML must equal the name in the
+	// path. When resourceVersion is set, the call fails with 409 if the
+	// template changed since that version was read. Built-in templates
+	// cannot be replaced (422 on metadata.name).
+	//
+	// Takes any type of body and a specified content type.
+	//
+	// Corresponds with PUT /templates/{name} (the `PutTemplate` operationId).
+	PutTemplateWithBody(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PutTemplate Create or replace a custom template.
+	//
+	// Creates the template when it does not exist (201) and replaces it
+	// otherwise (200). metadata.name in the YAML must equal the name in the
+	// path. When resourceVersion is set, the call fails with 409 if the
+	// template changed since that version was read. Built-in templates
+	// cannot be replaced (422 on metadata.name).
+	//
+	// Takes a body of the `application/json` content type.
+	//
+	// Corresponds with PUT /templates/{name} (the `PutTemplate` operationId).
+	PutTemplate(ctx context.Context, name Name, body PutTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListTokens List your API tokens.
 	//
@@ -3274,6 +3457,44 @@ func (c *Client) CompleteSetup(ctx context.Context, body CompleteSetupJSONReques
 	return c.Client.Do(req)
 }
 
+// CheckTemplateWithBody Validate a template document without saving it.
+//
+// Answers 200 whether or not the document is valid, listing every problem with its field path and YAML line. definition is present whenever the YAML could be decoded, even when it is invalid, so editors can show the structure next to its problems.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /template-check (the `CheckTemplate` operationId).
+func (c *Client) CheckTemplateWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckTemplateRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CheckTemplate Validate a template document without saving it.
+//
+// Answers 200 whether or not the document is valid, listing every problem with its field path and YAML line. definition is present whenever the YAML could be decoded, even when it is invalid, so editors can show the structure next to its problems.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /template-check (the `CheckTemplate` operationId).
+func (c *Client) CheckTemplate(ctx context.Context, body CheckTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCheckTemplateRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // ListTemplates List device templates.
 //
 // Corresponds with GET /templates (the `ListTemplates` operationId).
@@ -3289,11 +3510,110 @@ func (c *Client) ListTemplates(ctx context.Context, reqEditors ...RequestEditorF
 	return c.Client.Do(req)
 }
 
+// CreateTemplateWithBody Create a custom template from its YAML document.
+//
+// The name is read from metadata.name. Names of built-in templates are taken.
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with POST /templates (the `CreateTemplate` operationId).
+func (c *Client) CreateTemplateWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateTemplateRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// CreateTemplate Create a custom template from its YAML document.
+//
+// The name is read from metadata.name. Names of built-in templates are taken.
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with POST /templates (the `CreateTemplate` operationId).
+func (c *Client) CreateTemplate(ctx context.Context, body CreateTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateTemplateRequest(c.Server, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// DeleteTemplate Delete a custom template. Fails with 409 while devices use it, or for a built-in one.
+//
+// Corresponds with DELETE /templates/{name} (the `DeleteTemplate` operationId).
+func (c *Client) DeleteTemplate(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteTemplateRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 // GetTemplate Get a template and its YAML definition.
 //
 // Corresponds with GET /templates/{name} (the `GetTemplate` operationId).
 func (c *Client) GetTemplate(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetTemplateRequest(c.Server, name)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PutTemplateWithBody Create or replace a custom template.
+//
+// Creates the template when it does not exist (201) and replaces it
+// otherwise (200). metadata.name in the YAML must equal the name in the
+// path. When resourceVersion is set, the call fails with 409 if the
+// template changed since that version was read. Built-in templates
+// cannot be replaced (422 on metadata.name).
+//
+// Takes any type of body and a specified content type.
+//
+// Corresponds with PUT /templates/{name} (the `PutTemplate` operationId).
+func (c *Client) PutTemplateWithBody(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutTemplateRequestWithBody(c.Server, name, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+// PutTemplate Create or replace a custom template.
+//
+// Creates the template when it does not exist (201) and replaces it
+// otherwise (200). metadata.name in the YAML must equal the name in the
+// path. When resourceVersion is set, the call fails with 409 if the
+// template changed since that version was read. Built-in templates
+// cannot be replaced (422 on metadata.name).
+//
+// Takes a body of the `application/json` content type.
+//
+// Corresponds with PUT /templates/{name} (the `PutTemplate` operationId).
+func (c *Client) PutTemplate(ctx context.Context, name Name, body PutTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPutTemplateRequest(c.Server, name, body)
 	if err != nil {
 		return nil, err
 	}
@@ -5715,6 +6035,46 @@ func NewCompleteSetupRequestWithBody(server string, contentType string, body io.
 	return req, nil
 }
 
+// NewCheckTemplateRequest calls the generic CheckTemplate builder with application/json body
+func NewCheckTemplateRequest(server string, body CheckTemplateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCheckTemplateRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCheckTemplateRequestWithBody constructs an http.Request for the CheckTemplate method, with any body, and a specified content type
+func NewCheckTemplateRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/template-check"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
 // NewListTemplatesRequest constructs an http.Request for the ListTemplates method
 func NewListTemplatesRequest(server string) (*http.Request, error) {
 	var err error
@@ -5735,6 +6095,80 @@ func NewListTemplatesRequest(server string) (*http.Request, error) {
 	}
 
 	req, err := http.NewRequest(http.MethodGet, queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewCreateTemplateRequest calls the generic CreateTemplate builder with application/json body
+func NewCreateTemplateRequest(server string, body CreateTemplateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateTemplateRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewCreateTemplateRequestWithBody constructs an http.Request for the CreateTemplate method, with any body, and a specified content type
+func NewCreateTemplateRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/templates"
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPost, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteTemplateRequest constructs an http.Request for the DeleteTemplate method
+func NewDeleteTemplateRequest(server string, name Name) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/templates/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodDelete, queryURL.String(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -5772,6 +6206,53 @@ func NewGetTemplateRequest(server string, name Name) (*http.Request, error) {
 	if err != nil {
 		return nil, err
 	}
+
+	return req, nil
+}
+
+// NewPutTemplateRequest calls the generic PutTemplate builder with application/json body
+func NewPutTemplateRequest(server string, name Name, body PutTemplateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := runtime.JSONMarshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewPutTemplateRequestWithBody(server, name, "application/json", bodyReader)
+}
+
+// NewPutTemplateRequestWithBody constructs an http.Request for the PutTemplate method, with any body, and a specified content type
+func NewPutTemplateRequestWithBody(server string, name Name, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "name", name, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := "/templates/" + pathParam0
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest(http.MethodPut, queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
 
 	return req, nil
 }
@@ -6787,6 +7268,24 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with POST /setup (the `CompleteSetup` operationId).
 	CompleteSetupWithResponse(ctx context.Context, body CompleteSetupJSONRequestBody, reqEditors ...RequestEditorFn) (*CompleteSetupResponse, error)
 
+	// CheckTemplateWithBodyWithResponse Validate a template document without saving it.
+	//
+	// Answers 200 whether or not the document is valid, listing every problem with its field path and YAML line. definition is present whenever the YAML could be decoded, even when it is invalid, so editors can show the structure next to its problems.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /template-check (the `CheckTemplate` operationId).
+	CheckTemplateWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckTemplateResponse, error)
+
+	// CheckTemplateWithResponse Validate a template document without saving it.
+	//
+	// Answers 200 whether or not the document is valid, listing every problem with its field path and YAML line. definition is present whenever the YAML could be decoded, even when it is invalid, so editors can show the structure next to its problems.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /template-check (the `CheckTemplate` operationId).
+	CheckTemplateWithResponse(ctx context.Context, body CheckTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckTemplateResponse, error)
+
 	// ListTemplatesWithResponse List device templates.
 	//
 	// Returns a wrapper object for the known response body format(s).
@@ -6794,12 +7293,63 @@ type ClientWithResponsesInterface interface {
 	// Corresponds with GET /templates (the `ListTemplates` operationId).
 	ListTemplatesWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*ListTemplatesResponse, error)
 
+	// CreateTemplateWithBodyWithResponse Create a custom template from its YAML document.
+	//
+	// The name is read from metadata.name. Names of built-in templates are taken.
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /templates (the `CreateTemplate` operationId).
+	CreateTemplateWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTemplateResponse, error)
+
+	// CreateTemplateWithResponse Create a custom template from its YAML document.
+	//
+	// The name is read from metadata.name. Names of built-in templates are taken.
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with POST /templates (the `CreateTemplate` operationId).
+	CreateTemplateWithResponse(ctx context.Context, body CreateTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateTemplateResponse, error)
+
+	// DeleteTemplateWithResponse Delete a custom template. Fails with 409 while devices use it, or for a built-in one.
+	//
+	// Returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with DELETE /templates/{name} (the `DeleteTemplate` operationId).
+	DeleteTemplateWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*DeleteTemplateResponse, error)
+
 	// GetTemplateWithResponse Get a template and its YAML definition.
 	//
 	// Returns a wrapper object for the known response body format(s).
 	//
 	// Corresponds with GET /templates/{name} (the `GetTemplate` operationId).
 	GetTemplateWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*GetTemplateResponse, error)
+
+	// PutTemplateWithBodyWithResponse Create or replace a custom template.
+	//
+	// Creates the template when it does not exist (201) and replaces it
+	// otherwise (200). metadata.name in the YAML must equal the name in the
+	// path. When resourceVersion is set, the call fails with 409 if the
+	// template changed since that version was read. Built-in templates
+	// cannot be replaced (422 on metadata.name).
+	//
+	// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /templates/{name} (the `PutTemplate` operationId).
+	PutTemplateWithBodyWithResponse(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutTemplateResponse, error)
+
+	// PutTemplateWithResponse Create or replace a custom template.
+	//
+	// Creates the template when it does not exist (201) and replaces it
+	// otherwise (200). metadata.name in the YAML must equal the name in the
+	// path. When resourceVersion is set, the call fails with 409 if the
+	// template changed since that version was read. Built-in templates
+	// cannot be replaced (422 on metadata.name).
+	//
+	// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+	//
+	// Corresponds with PUT /templates/{name} (the `PutTemplate` operationId).
+	PutTemplateWithResponse(ctx context.Context, name Name, body PutTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*PutTemplateResponse, error)
 
 	// ListTokensWithResponse List your API tokens.
 	//
@@ -9461,6 +10011,54 @@ func (r CompleteSetupResponse) ContentType() string {
 	return ""
 }
 
+type CheckTemplateResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TemplateCheck
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r CheckTemplateResponse) GetJSON200() *TemplateCheck {
+	return r.JSON200
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CheckTemplateResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CheckTemplateResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CheckTemplateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CheckTemplateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CheckTemplateResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type ListTemplatesResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9509,6 +10107,95 @@ func (r ListTemplatesResponse) ContentType() string {
 	return ""
 }
 
+type CreateTemplateResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *TemplateDetail
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r CreateTemplateResponse) GetJSON201() *TemplateDetail {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r CreateTemplateResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r CreateTemplateResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateTemplateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateTemplateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r CreateTemplateResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type DeleteTemplateResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r DeleteTemplateResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r DeleteTemplateResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteTemplateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteTemplateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r DeleteTemplateResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
 type GetTemplateResponse struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -9551,6 +10238,61 @@ func (r GetTemplateResponse) StatusCode() int {
 
 // ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
 func (r GetTemplateResponse) ContentType() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Header.Get("Content-Type")
+	}
+	return ""
+}
+
+type PutTemplateResponse struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	// JSON200 the response for an HTTP 200 `application/json` response
+	JSON200 *TemplateDetail
+	// JSON201 the response for an HTTP 201 `application/json` response
+	JSON201 *TemplateDetail
+	// ApplicationproblemJSONDefault the response for an HTTP default `application/problem+json` response
+	ApplicationproblemJSONDefault *Problem
+}
+
+// GetJSON200 returns the response for an HTTP 200 `application/json` response
+func (r PutTemplateResponse) GetJSON200() *TemplateDetail {
+	return r.JSON200
+}
+
+// GetJSON201 returns the response for an HTTP 201 `application/json` response
+func (r PutTemplateResponse) GetJSON201() *TemplateDetail {
+	return r.JSON201
+}
+
+// GetApplicationproblemJSONDefault returns the response for an HTTP default `application/problem+json` response
+func (r PutTemplateResponse) GetApplicationproblemJSONDefault() *Problem {
+	return r.ApplicationproblemJSONDefault
+}
+
+// GetBody returns the raw response body bytes
+func (r PutTemplateResponse) GetBody() []byte {
+	return r.Body
+}
+
+// Status returns HTTPResponse.Status
+func (r PutTemplateResponse) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PutTemplateResponse) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+// ContentType is a convenience method to retrieve the Content-Type value from the HTTP response headers
+func (r PutTemplateResponse) ContentType() string {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.Header.Get("Content-Type")
 	}
@@ -11115,6 +11857,36 @@ func (c *ClientWithResponses) CompleteSetupWithResponse(ctx context.Context, bod
 	return ParseCompleteSetupResponse(rsp)
 }
 
+// CheckTemplateWithBodyWithResponse Validate a template document without saving it.
+//
+// Answers 200 whether or not the document is valid, listing every problem with its field path and YAML line. definition is present whenever the YAML could be decoded, even when it is invalid, so editors can show the structure next to its problems.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /template-check (the `CheckTemplate` operationId).
+func (c *ClientWithResponses) CheckTemplateWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CheckTemplateResponse, error) {
+	rsp, err := c.CheckTemplateWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckTemplateResponse(rsp)
+}
+
+// CheckTemplateWithResponse Validate a template document without saving it.
+//
+// Answers 200 whether or not the document is valid, listing every problem with its field path and YAML line. definition is present whenever the YAML could be decoded, even when it is invalid, so editors can show the structure next to its problems.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /template-check (the `CheckTemplate` operationId).
+func (c *ClientWithResponses) CheckTemplateWithResponse(ctx context.Context, body CheckTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*CheckTemplateResponse, error) {
+	rsp, err := c.CheckTemplate(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCheckTemplateResponse(rsp)
+}
+
 // ListTemplatesWithResponse List device templates.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -11128,6 +11900,49 @@ func (c *ClientWithResponses) ListTemplatesWithResponse(ctx context.Context, req
 	return ParseListTemplatesResponse(rsp)
 }
 
+// CreateTemplateWithBodyWithResponse Create a custom template from its YAML document.
+//
+// The name is read from metadata.name. Names of built-in templates are taken.
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /templates (the `CreateTemplate` operationId).
+func (c *ClientWithResponses) CreateTemplateWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateTemplateResponse, error) {
+	rsp, err := c.CreateTemplateWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateTemplateResponse(rsp)
+}
+
+// CreateTemplateWithResponse Create a custom template from its YAML document.
+//
+// The name is read from metadata.name. Names of built-in templates are taken.
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with POST /templates (the `CreateTemplate` operationId).
+func (c *ClientWithResponses) CreateTemplateWithResponse(ctx context.Context, body CreateTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateTemplateResponse, error) {
+	rsp, err := c.CreateTemplate(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateTemplateResponse(rsp)
+}
+
+// DeleteTemplateWithResponse Delete a custom template. Fails with 409 while devices use it, or for a built-in one.
+//
+// Returns a wrapper object for the known response body format(s).
+//
+// Corresponds with DELETE /templates/{name} (the `DeleteTemplate` operationId).
+func (c *ClientWithResponses) DeleteTemplateWithResponse(ctx context.Context, name Name, reqEditors ...RequestEditorFn) (*DeleteTemplateResponse, error) {
+	rsp, err := c.DeleteTemplate(ctx, name, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteTemplateResponse(rsp)
+}
+
 // GetTemplateWithResponse Get a template and its YAML definition.
 //
 // Returns a wrapper object for the known response body format(s).
@@ -11139,6 +11954,44 @@ func (c *ClientWithResponses) GetTemplateWithResponse(ctx context.Context, name 
 		return nil, err
 	}
 	return ParseGetTemplateResponse(rsp)
+}
+
+// PutTemplateWithBodyWithResponse Create or replace a custom template.
+//
+// Creates the template when it does not exist (201) and replaces it
+// otherwise (200). metadata.name in the YAML must equal the name in the
+// path. When resourceVersion is set, the call fails with 409 if the
+// template changed since that version was read. Built-in templates
+// cannot be replaced (422 on metadata.name).
+//
+// Takes any type of body and a specified content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /templates/{name} (the `PutTemplate` operationId).
+func (c *ClientWithResponses) PutTemplateWithBodyWithResponse(ctx context.Context, name Name, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*PutTemplateResponse, error) {
+	rsp, err := c.PutTemplateWithBody(ctx, name, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutTemplateResponse(rsp)
+}
+
+// PutTemplateWithResponse Create or replace a custom template.
+//
+// Creates the template when it does not exist (201) and replaces it
+// otherwise (200). metadata.name in the YAML must equal the name in the
+// path. When resourceVersion is set, the call fails with 409 if the
+// template changed since that version was read. Built-in templates
+// cannot be replaced (422 on metadata.name).
+//
+// Takes a body of the `application/json` content type, and returns a wrapper object for the known response body format(s).
+//
+// Corresponds with PUT /templates/{name} (the `PutTemplate` operationId).
+func (c *ClientWithResponses) PutTemplateWithResponse(ctx context.Context, name Name, body PutTemplateJSONRequestBody, reqEditors ...RequestEditorFn) (*PutTemplateResponse, error) {
+	rsp, err := c.PutTemplate(ctx, name, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePutTemplateResponse(rsp)
 }
 
 // ListTokensWithResponse List your API tokens.
@@ -13128,6 +13981,39 @@ func ParseCompleteSetupResponse(rsp *http.Response) (*CompleteSetupResponse, err
 	return response, nil
 }
 
+// ParseCheckTemplateResponse parses an HTTP response from a CheckTemplateWithResponse call
+func ParseCheckTemplateResponse(rsp *http.Response) (*CheckTemplateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CheckTemplateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TemplateCheck
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListTemplatesResponse parses an HTTP response from a ListTemplatesWithResponse call
 func ParseListTemplatesResponse(rsp *http.Response) (*ListTemplatesResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -13161,6 +14047,68 @@ func ParseListTemplatesResponse(rsp *http.Response) (*ListTemplatesResponse, err
 	return response, nil
 }
 
+// ParseCreateTemplateResponse parses an HTTP response from a CreateTemplateWithResponse call
+func ParseCreateTemplateResponse(rsp *http.Response) (*CreateTemplateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateTemplateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest TemplateDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteTemplateResponse parses an HTTP response from a DeleteTemplateWithResponse call
+func ParseDeleteTemplateResponse(rsp *http.Response) (*DeleteTemplateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteTemplateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case rsp.StatusCode == 204:
+		break // No content-type
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetTemplateResponse parses an HTTP response from a GetTemplateWithResponse call
 func ParseGetTemplateResponse(rsp *http.Response) (*GetTemplateResponse, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -13181,6 +14129,46 @@ func ParseGetTemplateResponse(rsp *http.Response) (*GetTemplateResponse, error) 
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
+		var dest Problem
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.ApplicationproblemJSONDefault = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePutTemplateResponse parses an HTTP response from a PutTemplateWithResponse call
+func ParsePutTemplateResponse(rsp *http.Response) (*PutTemplateResponse, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PutTemplateResponse{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest TemplateDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest TemplateDetail
+		if err := runtime.JSONUnmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
 		var dest Problem

@@ -6,12 +6,19 @@ package templates
 
 import (
 	"regexp"
+	"time"
 
 	"github.com/netrove/netrove/internal/failure"
 )
 
 // APIVersion is the apiVersion of template documents.
 const APIVersion = "netrove.io/v1alpha1"
+
+// Template sources.
+const (
+	SourceBuiltin = "builtin"
+	SourceCustom  = "custom"
+)
 
 // Template is a parsed and validated template document.
 type Template struct {
@@ -20,10 +27,17 @@ type Template struct {
 	Metadata   Metadata `yaml:"metadata" json:"metadata"`
 	Spec       Spec     `yaml:"spec" json:"spec"`
 
-	// Source is where the template came from: "builtin" or "custom".
+	// Source is where the template came from: SourceBuiltin or SourceCustom.
 	Source string `yaml:"-" json:"-"`
 	// Raw is the original YAML.
 	Raw string `yaml:"-" json:"-"`
+	// Version and UpdatedAt identify a stored revision of a custom
+	// template; they are zero for built-in ones.
+	Version   int64     `yaml:"-" json:"-"`
+	UpdatedAt time.Time `yaml:"-" json:"-"`
+	// Problem says why a stored custom template is invalid; empty when it
+	// is valid.
+	Problem string `yaml:"-" json:"-"`
 
 	compiled *compiled
 }
