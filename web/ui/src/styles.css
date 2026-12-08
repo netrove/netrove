@@ -180,7 +180,7 @@ a.stat:hover { border-color: var(--accent-line); background: var(--panel2); }
 .table-tools { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 14px; }
 .table-tools .control.search { width: min(420px, 100%); }
 .table-tools .count { margin-left: auto; color: var(--muted); font-size: 14px; }
-.filter-select { width: auto; }
+.control.filter-select { width: auto; flex: 0 0 auto; }
 .filter-select select { padding-right: 30px; }
 .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
 .body .scroll { box-shadow: none; }
